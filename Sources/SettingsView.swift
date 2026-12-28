@@ -83,6 +83,7 @@ struct GeneralSettings: View {
     let library: Library
     @Bindable var prefs: Prefs
     @State private var home = ""
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Form {
@@ -102,8 +103,10 @@ struct GeneralSettings: View {
             Section(header: Text("Updates").font(Style.font(13, .semibold))) {
                 Toggle("Check for updates once a day", isOn: $prefs.autoUpdate)
                 LabeledContent("Version \(library.updater.current.description)") {
-                    Button(library.updater.checking ? "Checking\u{2026}" : "Check Now") { Task { await library.updater.ask() } }
-                        .disabled(library.updater.checking)
+                    Button("Check Now") {
+                        library.updater.check()
+                        openWindow(id: UpdateView.window)
+                    }
                 }
             }
             Section {

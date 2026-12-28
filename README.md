@@ -26,7 +26,7 @@ Needs macOS 14 or later, on Apple silicon or Intel.
 
 ## Updates
 
-Once a day the app asks GitHub for the number of the latest release, and tells you on the home screen if it is newer. That is the only time it goes online. It sends nothing about you or your projects, and you can turn it off in Settings > General. To update, replace the app in Applications. Your projects are kept separately.
+Once a day the app asks GitHub for the number of the latest release, and tells you on the home screen if it is newer. **Download** fetches it inside the app, checks it against GitHub's checksum and opens it, ready to drag into Applications. Those are the only times it goes online. It sends nothing about you or your projects, and you can turn the daily check off in Settings > General. Your projects are kept separately, so updating doesn't touch them.
 
 ## Your data
 
@@ -41,7 +41,7 @@ To move a file later, use the ••• menu on its card, or Settings > Project.
 Needs Xcode 26 or later, for the app icon.
 
 ```sh
-./build.sh 1.2.2
+./build.sh 1.2.3
 ```
 
 This runs the tests and writes `Project Master.dmg`.

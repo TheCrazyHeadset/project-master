@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct ProjectMasterApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let library = AppDelegate.library
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Scene {
         let store = library.current
@@ -33,7 +34,10 @@ struct ProjectMasterApp: App {
         .defaultSize(width: 1320, height: 820)
         .commands {
             CommandGroup(after: .appInfo) {
-                Button("Check for Updates\u{2026}") { Task { await library.updater.ask() } }
+                Button("Check for Updates\u{2026}") {
+                    library.updater.check()
+                    openWindow(id: UpdateView.window)
+                }
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Job") { store?.focusAdd += 1 }.keyboardShortcut("n").disabled(store == nil)
@@ -79,6 +83,9 @@ struct ProjectMasterApp: App {
                 Button("Next Job") { store?.step(1) }.keyboardShortcut("]").disabled(store == nil)
             }
         }
+        Window("Software Update", id: UpdateView.window) { UpdateView(updater: library.updater) }
+            .windowResizability(.contentSize)
+            .commandsRemoved()
         Settings { SettingsView(library: library, prefs: library.prefs) }
     }
 }
