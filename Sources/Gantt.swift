@@ -38,10 +38,12 @@ struct GanttChart {
         self.spans = spans
         self.nameWidth = nameWidth
         var lines: [Line] = [], rowOf: [UUID: Int] = [:]
-        // Earliest first, with sub jobs under the job they belong to.
+        // In the order the work flows, with sub jobs under the job they belong to. The steps come from prerequisites alone,
+        // so by dates too, a job keeps its row when it is completed or moved.
+        let flow = plan == nil ? spans : Schedule(p).spans
         func outline(_ list: [Job], _ depth: Int) -> [Entry] {
             list.enumerated().sorted {
-                let a = spans[$0.element.id]!, b = spans[$1.element.id]!
+                let a = flow[$0.element.id]!, b = flow[$1.element.id]!
                 return (a.start, a.end, $0.offset) < (b.start, b.end, $1.offset)
             }.flatMap { _, j -> [Entry] in
                 let kids = p.children(of: j.id), on = shown.contains(j.id)

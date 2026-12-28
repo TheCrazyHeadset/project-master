@@ -6,6 +6,9 @@ enum Filter: String, CaseIterable {
 
 enum Notice: Equatable {
     case info(String)
+    case saveFailed(String)
+    /// The file was changed by something else while there were changes here too.
+    case conflict
     case deleted(Project.Deleted)
     case confirmReopen(UUID, Progress, count: Int)
     /// Dates changed by dragging, with the job as it was.
@@ -26,7 +29,7 @@ enum Drawer { case map, timeline }
 
 @Observable
 final class Store {
-    var project: Project { didSet { if project != oldValue { cachedPlan = nil; scheduleSave() } } }
+    var project: Project { didSet { if project != oldValue { cachedPlan = nil; if !loading { scheduleSave() } } } }
     var selection: UUID?
     var filter: Filter = .all
     var search = ""
@@ -34,10 +37,12 @@ final class Store {
     var removal: Removal?
     let prefs: Prefs
     var sort: SortOrder {
-        get { prefs.sort }
+        get { prefs.sort == .date && !project.timed ? .list : prefs.sort }
         set { prefs.sort = newValue }
     }
-    var drawer: Drawer?
+    var showDrawer = false
+    /// A project has one or the other, depending on its time management tools.
+    var drawer: Drawer { project.timed ? .timeline : .map }
     var today = Day.today { didSet { if today != oldValue { cachedPlan = nil } } }
     @ObservationIgnored private var cachedPlan: Plan?
     /// The dates as things stand now.
@@ -51,11 +56,16 @@ final class Store {
     /// Bumped to ask the add field to take the keyboard.
     var focusAdd = 0
 
-    @ObservationIgnored let file: URL
+    private(set) var file: URL
+    /// What the file held when it was last read or written here, to notice changes made elsewhere.
+    @ObservationIgnored private var onDisk: Data?
+    @ObservationIgnored private var loading = false
+    @ObservationIgnored var saveElsewhere: () -> Void = {}
     @ObservationIgnored private var pending: DispatchWorkItem?
 
-    init(file: URL, project: Project, prefs: Prefs) {
+    init(file: URL, project: Project, prefs: Prefs, onDisk: Data? = nil) {
         self.file = file
+        self.onDisk = onDisk
         self.project = project
         self.prefs = prefs
     }
@@ -76,15 +86,62 @@ final class Store {
     @discardableResult
     private func save() -> Bool {
         pending?.cancel()
+        if isConflicted { notice = .conflict; return false }
         do {
-            try project.write(to: file)
+            onDisk = try project.write(to: file)
             pending = nil
+            if case .saveFailed = notice { notice = nil }
             return true
         } catch {
             // Left waiting, so closing or quitting tries again.
-            notice = .info("Could not save: \(error.localizedDescription)")
+            notice = .saveFailed(FileManager.default.fileExists(atPath: file.deletingLastPathComponent().path) ? error.localizedDescription
+                : "The folder or drive it was on can\u{2019}t be found.")
             return false
         }
+    }
+
+    // MARK: Changes from outside
+
+    /// True when the file holds something this app did not put there.
+    var isConflicted: Bool {
+        guard let onDisk, let now = try? Data(contentsOf: file) else { return false }
+        return now != onDisk
+    }
+
+    /// Shows a newer version of the file if there is one, or asks if there are changes here as well.
+    func checkDisk() {
+        guard isConflicted else { return }
+        if pending == nil { useFile() } else { notice = .conflict }
+    }
+
+    func useFile() {
+        // A file caught half copied is left for the next look.
+        guard let data = try? Data(contentsOf: file), let new = try? JSONDecoder().decode(Project.self, from: data) else {
+            notice = .info("The file was changed outside the app and can\u{2019}t be read right now.")
+            return
+        }
+        pending?.cancel()
+        pending = nil
+        loading = true
+        project = new
+        loading = false
+        onDisk = data
+        if let s = selection, project.job(s) == nil { selection = nil }
+        notice = nil
+    }
+
+    func keepMine() {
+        onDisk = nil
+        notice = nil
+        save()
+    }
+
+    func moved(to new: URL) throws {
+        pending?.cancel()
+        pending = nil
+        onDisk = try Data(contentsOf: new)
+        file = new
+        notice = nil
     }
 
     // MARK: Lists
@@ -255,8 +312,6 @@ final class Store {
     // MARK: Dates
 
     func savePlan() { project.baseline = Baseline(plan) }
-
-    func toggle(_ d: Drawer) { drawer = drawer == d ? nil : d }
 
     /// At least one day a week has to be a working day.
     func toggleWorkday(_ n: Int) {

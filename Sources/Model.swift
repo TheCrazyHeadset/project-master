@@ -104,6 +104,8 @@ struct Project: Codable, Equatable {
     var workdays = Set(1...7)
     var daysOff: [Day] = []
     var baseline: Baseline?
+    /// Time management tools: the timeline in place of the map, and a schedule on each job.
+    var timed = false
 
     init() {}
 
@@ -118,6 +120,8 @@ struct Project: Codable, Equatable {
         workdays = try c.decodeIfPresent(Set<Int>.self, forKey: .workdays) ?? Set(1...7)
         daysOff = try c.decodeIfPresent([Day].self, forKey: .daysOff) ?? []
         baseline = try c.decodeIfPresent(Baseline.self, forKey: .baseline)
+        // Files from 1.0 have no such setting, so it is on where dates were already in use.
+        timed = try c.decodeIfPresent(Bool.self, forKey: .timed) ?? usesDates
         try validate(decoder)
     }
 
@@ -153,15 +157,15 @@ struct Project: Codable, Equatable {
         try c.encode(workdays.sorted(), forKey: .workdays)
         try c.encode(daysOff, forKey: .daysOff)
         try c.encodeIfPresent(baseline, forKey: .baseline)
+        try c.encode(timed, forKey: .timed)
     }
 
-    /// False until someone plans with dates, so nothing claims a finish date built on guesses.
-    var usesDates: Bool {
-        start != nil || target != nil || baseline != nil
+    private var usesDates: Bool {
+        start != nil || target != nil || baseline != nil || !daysOff.isEmpty || workdays.count < 7
             || jobs.contains { $0.days != 1 || $0.wait > 0 || $0.due != nil || $0.startAfter != nil }
     }
 
-    private enum CodingKeys: String, CodingKey { case name, sections, jobs, start, target, workdays, daysOff, baseline }
+    private enum CodingKeys: String, CodingKey { case name, sections, jobs, start, target, workdays, daysOff, baseline, timed }
 
     func job(_ id: UUID) -> Job? { jobs.first { $0.id == id } }
     func index(_ id: UUID) -> Int? { jobs.firstIndex { $0.id == id } }

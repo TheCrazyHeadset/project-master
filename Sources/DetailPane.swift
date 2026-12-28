@@ -15,14 +15,15 @@ struct DetailPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                top
+                title
+                notes
+                state
                 subJobs
                 prerequisites
                 neededFor
-                JobSchedule(store: store, job: job)
+                if store.project.timed { JobSchedule(store: store, job: job) }
                 place
                 parts
-                notes
                 if job.parent == nil { section }
                 footer
             }
@@ -35,7 +36,7 @@ struct DetailPane: View {
 
     // MARK: Name, status, priority
 
-    private var top: some View {
+    private var title: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let parent = job.parent.flatMap({ store.project.job($0) }) {
                 Button { store.jump(to: parent.id) } label: {
@@ -48,6 +49,11 @@ struct DetailPane: View {
                 .buttonStyle(BareButton())
             }
             FlatField(prompt: "Job name", text: store.text(job.id, \.title), size: 17, weight: .semibold)
+        }
+    }
+
+    private var state: some View {
+        VStack(alignment: .leading, spacing: 12) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 24) { statusPicker; priorityPicker }
                 VStack(alignment: .leading, spacing: 12) { statusPicker; priorityPicker }
@@ -107,7 +113,8 @@ struct DetailPane: View {
     private var subJobs: some View {
         VStack(alignment: .leading, spacing: 8) {
             heading("Sub jobs")
-            let items = store.project.sorted(store.project.children(of: job.id), by: store.sort, completedLast: store.prefs.completedLast)
+            let items = store.project.sorted(store.project.children(of: job.id), by: store.sort, completedLast: store.prefs.completedLast,
+                                             plan: store.sort == .date ? store.plan : nil)
             if !items.isEmpty { rows(items) { _ in EmptyView() } }
             if job.done {
                 if items.isEmpty { hint("None. Reopen this job to add one.") }

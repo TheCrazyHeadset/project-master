@@ -30,14 +30,11 @@ struct HeaderBar: View {
                 .frame(width: 160, height: 6)
                 .clipShape(Capsule())
                 .accessibilityHidden(true)
-                HStack(spacing: 8) {
-                    Button(store.drawer == .map ? "Hide map" : "Show map") { store.toggle(.map) }
-                        .help("Show or hide the dependency map")
-                    Button(store.drawer == .timeline ? "Hide timeline" : "Show timeline") { store.toggle(.timeline) }
-                        .help("Show or hide the timeline")
-                }
-                .nativeButton()
-                .fixedSize()
+                let name = store.drawer == .timeline ? "timeline" : "map"
+                Button("\(store.showDrawer ? "Hide" : "Show") \(name)") { store.showDrawer.toggle() }
+                    .nativeButton()
+                    .fixedSize()
+                    .help(store.drawer == .timeline ? "Show or hide the timeline" : "Show or hide the dependency map")
             } else {
                 Spacer(minLength: 0)
             }
@@ -93,7 +90,7 @@ struct ListPane: View {
     private var sorting: some View {
         HStack(spacing: 8) {
             Text("Sort").font(.system(size: 12)).foregroundStyle(Style.muted).fixedSize()
-            Segments(options: SortOrder.allCases, selection: store.sort, label: \.rawValue) { store.sort = $0 }
+            Segments(options: SortOrder.allCases.filter { $0 != .date || store.project.timed }, selection: store.sort, label: \.rawValue) { store.sort = $0 }
         }
     }
 
@@ -237,7 +234,7 @@ struct JobRow: View {
                         } else if status == .working {
                             line("Working", Style.accent)
                         }
-                        if let late = store.plan.daysLate(job), !job.done {
+                        if store.project.timed, !job.done, let late = store.plan.daysLate(job) {
                             line("Due \(job.due!.short(from: store.today)), running \(late) day\(late == 1 ? "" : "s") late", Style.high)
                         }
                         if !facts.isEmpty { line(facts, Style.muted) }
@@ -268,7 +265,7 @@ struct JobRow: View {
     private var facts: String {
         var out: [String] = []
         if store.sort == .date { out.append(store.plan.label(job.id)) }
-        if let due = job.due, !job.done, store.plan.daysLate(job) == nil { out.append("Due \(due.short(from: store.today))") }
+        if store.project.timed, let due = job.due, !job.done, store.plan.daysLate(job) == nil { out.append("Due \(due.short(from: store.today))") }
         if !store.isOutline, let p = job.parent.flatMap({ store.project.job($0) }) { out.append("Part of \(p.displayTitle)") }
         let subs = store.project.children(of: job.id)
         if !subs.isEmpty { out.append("\(subs.filter(\.done).count) of \(subs.count) sub jobs") }
@@ -331,6 +328,12 @@ struct NoticeBar: View {
                 case .deleted(let record):
                     Button("Undo") { store.undoDelete(record) }
                     Button("Dismiss") { store.notice = nil }
+                case .saveFailed:
+                    Button("Try again") { store.flush() }
+                    Button("Save somewhere else\u{2026}") { store.saveElsewhere() }
+                case .conflict:
+                    Button("Use the file\u{2019}s version") { store.useFile() }
+                    Button("Keep mine") { store.keepMine() }
                 case .moved(_, let before):
                     Button("Undo") { store.undoMove(before) }
                     Button("OK") { store.notice = nil }
@@ -349,6 +352,8 @@ struct NoticeBar: View {
     private var message: String {
         switch notice {
         case .info(let s), .moved(let s, _): s
+        case .saveFailed(let s): "Your latest changes aren\u{2019}t saved. \(s)"
+        case .conflict: "This project\u{2019}s file was changed somewhere else while you had changes here. Which version do you want? The other one will be lost."
         case .deleted(let r):
             "Deleted \u{201C}\(r.root.displayTitle)\u{201D}"
                 + (r.items.count == 1 ? "." : " and its \(r.items.count - 1) sub job\(r.items.count == 2 ? "" : "s").")

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// All the projects. Each is one file in the Projects folder, and at most one is open at a time.
+/// All the projects. Each is one file, either somewhere the user chose or in the app's own Projects folder,
+/// and at most one is open at a time.
 @Observable
 final class Library {
     struct Entry: Identifiable {
@@ -8,16 +9,35 @@ final class Library {
         /// Nothing when the file could not be read. Such a file is shown but never written to.
         var project: Project?
         var edited: Date
-        var id: String { file.lastPathComponent }
+        var trouble: Trouble?
+        /// Kept somewhere the user chose, not in the app's own folder.
+        var isChosen = false
+        var id: String { file.path }
+        var name: String { project?.displayName ?? (isChosen ? file.deletingPathExtension().lastPathComponent : "Unreadable file") }
+    }
+
+    enum Trouble: Error {
+        case missing, damaged, unreadable
+        init(_ error: Error, _ file: URL) {
+            self = error is DecodingError ? .damaged : FileManager.default.fileExists(atPath: file.path) ? .unreadable : .missing
+        }
+        var text: String {
+            switch self {
+            case .missing: "This file can\u{2019}t be found. It may have been moved, or be on a drive that isn\u{2019}t connected."
+            case .damaged: "This file is damaged or isn\u{2019}t a project. It has been left as it is."
+            case .unreadable: "macOS didn\u{2019}t let the app read this file. Check System Settings > Privacy & Security > Files & Folders."
+            }
+        }
     }
 
     private(set) var entries: [Entry] = []
     private(set) var current: Store?
     var problem: String?
-    /// Set by the menu to have the home screen ask for a new project.
-    var askNew = false
     let prefs: Prefs
     @ObservationIgnored let folder: URL
+    /// Files kept outside the app's folder, remembered in `list`.
+    @ObservationIgnored private var chosen: [URL] = []
+    @ObservationIgnored private let list: URL
     @ObservationIgnored private let trash: (URL) throws -> Void
 
     /// `legacy` is where the list was kept when the app was called Motorcycle Rebuild.
@@ -26,7 +46,9 @@ final class Library {
         self.prefs = prefs
         self.trash = trash
         folder = root.appending(path: "Projects", directoryHint: .isDirectory)
+        list = root.appending(path: "chosen files.json")
         carryOver(from: root, legacy: legacy)
+        chosen = ((try? JSONDecoder().decode([String].self, from: Data(contentsOf: list))) ?? []).map { URL(fileURLWithPath: $0) }
         refresh()
     }
 
@@ -66,9 +88,13 @@ final class Library {
 
     func refresh() {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        entries = files.filter { $0.pathExtension == "json" }.map { f in
-            Entry(file: f, project: try? Project.read(f),
-                  edited: (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+        let own = files.filter { ["json", Self.fileExtension].contains($0.pathExtension) }
+        entries = (own.map { ($0, false) } + chosen.map { ($0, true) }).map { f, isChosen in
+            // A fresh URL, since a URL remembers the date it last saw.
+            let f = URL(fileURLWithPath: f.path)
+            var e = Entry(file: f, edited: (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast, isChosen: isChosen)
+            do { e.project = try Project.read(f) } catch { e.trouble = Trouble(error, f) }
+            return e
         }
         .sorted { ($0.edited, $0.id) > ($1.edited, $1.id) }
     }
@@ -76,13 +102,41 @@ final class Library {
     // MARK: Opening and closing
 
     func open(_ entry: Entry) {
+        show(entry.file)
+    }
+
+    @discardableResult
+    private func show(_ file: URL) -> Bool {
         do {
-            current = Store(file: entry.file, project: try Project.read(entry.file), prefs: prefs)
+            let data = try Data(contentsOf: file)
+            let store = Store(file: file, project: try JSONDecoder().decode(Project.self, from: data), prefs: prefs, onDisk: data)
+            store.saveElsewhere = { [weak self, weak store] in
+                if let self, let store { askMove(store.file, name: store.project.displayName) }
+            }
+            current = store
+            return true
         } catch {
-            problem = "This project could not be opened. Its file has been left as it is."
+            problem = Trouble(error, file).text
             refresh()
+            return false
         }
     }
+
+    /// Opens a project file from anywhere and remembers it. The file stays where it is.
+    @discardableResult
+    func openFile(_ url: URL) -> Bool {
+        let file = url.standardizedFileURL
+        if let c = current, same(c.file, file) { return true }
+        close()
+        guard current == nil else { return false }
+        let known = entries.first { same($0.file, file) }
+        guard show(known?.file ?? file) else { return false }
+        if known == nil { remember(file) }
+        return true
+    }
+
+    /// Picks up changes made to the files outside the app, such as a copy brought back from another computer.
+    func checkDisk() { if let current { current.checkDisk() } else { refresh() } }
 
     /// Back to the home screen. Stays put if the last changes could not be saved.
     func close() {
@@ -92,25 +146,82 @@ final class Library {
     }
 
     /// Finishes any name still being typed, then closes.
-    func goHome(thenNew: Bool = false) {
+    func goHome(then next: @escaping () -> Void = {}) {
         NSApp.mainWindow?.makeFirstResponder(nil)
         DispatchQueue.main.async {
             self.close()
-            if thenNew && self.current == nil { self.askNew = true }
+            if self.current == nil { next() }
+        }
+    }
+
+    // MARK: Where files are
+
+    private func same(_ a: URL, _ b: URL) -> Bool {
+        func key(_ u: URL) -> String { u.standardizedFileURL.resolvingSymlinksInPath().path.lowercased() }
+        return key(a) == key(b)
+    }
+
+    private func isOwn(_ file: URL) -> Bool { same(file.deletingLastPathComponent(), folder) }
+
+    private func saveList() throws { try JSONEncoder().encode(chosen.map(\.path)).write(to: list, options: .atomic) }
+
+    private func remember(_ file: URL) {
+        guard !isOwn(file), !chosen.contains(where: { same($0, file) }) else { return }
+        chosen.append(file)
+        attempt { try saveList() }
+        refresh()
+    }
+
+    /// Takes a file off the home screen. The file itself is not touched.
+    func forget(_ file: URL) {
+        chosen.removeAll { same($0, file) }
+        attempt { try saveList() }
+        refresh()
+    }
+
+    /// Moves a project's file. The old one goes only once the new one is known to be good.
+    func move(_ old: URL, to new: URL) {
+        guard !same(old, new) else { return }
+        guard !entries.contains(where: { same($0.file, new) }) else {
+            problem = "Another of your projects is already kept in that file. Choose a different name or place."
+            return
+        }
+        let open = current.flatMap { same($0.file, old) ? $0 : nil }
+        // If the file changed on another computer, that has to be settled first.
+        if let open, !open.flush(), open.isConflicted { return }
+        attempt {
+            let project = try open?.project ?? Project.read(old)
+            try project.write(to: new)
+            guard try Project.read(new) == project else { throw Trouble.damaged }
+            try open?.moved(to: new)
+            remember(new)
+            func identity(_ u: URL) -> NSObjectProtocol? { try? URL(fileURLWithPath: u.path).resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier }
+            let was = identity(old), now = identity(new)
+            if let was, let now, !was.isEqual(now) {
+                do { try FileManager.default.removeItem(at: old) } catch {
+                    problem = "The project is now saved in its new place, but the old file could not be removed: \(old.path)"
+                }
+            }
+            forget(old)
         }
     }
 
     // MARK: Managing
 
-    func create(_ name: String) {
+    func create(_ name: String, at place: URL? = nil) {
+        if let place, entries.contains(where: { same($0.file, place) }) {
+            problem = "Another of your projects is already kept in that file. Choose a different name or place."
+            return
+        }
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var p = Project()
         if !n.isEmpty { p.name = n }
-        let file = newFile()
+        let file = place ?? newFile()
         attempt {
             try p.write(to: file)
+            remember(file)
             refresh()
-            current = Store(file: file, project: p, prefs: prefs)
+            show(file)
         }
     }
 
@@ -127,7 +238,10 @@ final class Library {
 
     /// Moves the project's file to the Trash.
     func delete(_ entry: Entry) {
-        attempt { try trash(entry.file) }
+        attempt {
+            try trash(entry.file)
+            forget(entry.file)
+        }
         refresh()
     }
 
@@ -137,10 +251,11 @@ final class Library {
         guard !s.isEmpty, s != old else { return }
         current?.project.renamePlace(old, to: s)
         attempt {
-            for e in entries where e.id != current?.file.lastPathComponent {
-                guard var p = e.project else { continue }
+            for e in entries where current.map({ !same($0.file, e.file) }) ?? true {
+                guard let was = try? Project.read(e.file) else { continue }
+                var p = was
                 p.renamePlace(old, to: s)
-                if p != e.project {
+                if p != was {
                     try p.write(to: e.file)
                     // Not an edit anyone made to this project, so it keeps its place in the list.
                     try FileManager.default.setAttributes([.modificationDate: e.edited], ofItemAtPath: e.file.path)
@@ -152,7 +267,7 @@ final class Library {
     }
 
     private func attempt(_ work: () throws -> Void) {
-        do { try work() } catch { problem = error.localizedDescription }
+        do { try work() } catch { problem = (error as? Trouble)?.text ?? error.localizedDescription }
     }
 }
 
@@ -161,10 +276,13 @@ extension Project {
         try JSONDecoder().decode(Project.self, from: Data(contentsOf: file))
     }
 
-    func write(to file: URL) throws {
+    @discardableResult
+    func write(to file: URL) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(self).write(to: file, options: .atomic)
+        let data = try encoder.encode(self)
+        try data.write(to: file, options: .atomic)
+        return data
     }
 
     mutating func renamePlace(_ old: String, to new: String) {

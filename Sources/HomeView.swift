@@ -7,7 +7,7 @@ struct RootView: View {
     var body: some View {
         Group {
             if let store = library.current {
-                ContentView(store: store) { library.goHome() }.id(store.file)
+                ContentView(store: store) { library.goHome() }.id(ObjectIdentifier(store))
             } else {
                 HomeView(library: library)
             }
@@ -15,14 +15,15 @@ struct RootView: View {
         .alert("Something went wrong", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
             Button("OK") {}
         } message: { Text(library.problem ?? "") }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in library.checkDisk() }
     }
 }
 
 struct HomeView: View {
     let library: Library
-    @State private var creating = false
     @State private var renaming: Library.Entry?
     @State private var deleting: Library.Entry?
+    @State private var forgetting: Library.Entry?
     @State private var name = ""
 
     var body: some View {
@@ -31,8 +32,13 @@ struct HomeView: View {
             HStack(spacing: 20) {
                 Text("Projects").font(.system(size: 20, weight: .semibold)).foregroundStyle(Style.text)
                 Spacer(minLength: 0)
-                Button("New project") { startNew() }
-                    .nativeButton(primary: true)
+                HStack(spacing: 8) {
+                    Button("Open file") { library.askOpen() }
+                        .nativeButton()
+                        .help("Open a project file from anywhere, such as one from another computer")
+                    Button("New project") { library.askNew() }
+                        .nativeButton(primary: true)
+                }
                 SettingsLink { Image(systemName: "gearshape") }
                     .nativeButton()
                     .help("Settings")
@@ -45,7 +51,7 @@ struct HomeView: View {
             if library.entries.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("No projects yet").font(.system(size: 15, weight: .semibold)).foregroundStyle(Style.text)
-                    Text("Make one for anything with jobs to work through. Each project keeps its own jobs, parts and map.")
+                    Text("Make one for anything with jobs to work through. Each project is one file, kept wherever you choose. To bring one from another computer, copy its file here and click Open file.")
                         .font(.system(size: 13)).foregroundStyle(Style.muted)
                 }
                 .padding(20)
@@ -56,7 +62,10 @@ struct HomeView: View {
                         ForEach(library.entries) { entry in
                             ProjectCard(entry: entry, open: { library.open(entry) },
                                         rename: { name = entry.project?.name ?? ""; renaming = entry },
-                                        delete: { deleting = entry })
+                                        delete: { deleting = entry },
+                                        move: { library.askMove(entry.file, name: entry.name) },
+                                        find: { library.askOpen(replacing: entry.file) },
+                                        forget: { forgetting = entry })
                         }
                     }
                     .padding(20)
@@ -64,27 +73,25 @@ struct HomeView: View {
             }
         }
         .background(Style.back)
-        .onAppear { library.refresh(); if library.askNew { startNew() } }
-        .onChange(of: library.askNew) { _, ask in if ask { startNew() } }
-        .alert("New project", isPresented: $creating) {
-            TextField("Name", text: $name)
-            Button("Create") { library.create(name) }
+        .onAppear { library.refresh() }
+        .alert("Remove \u{201C}\(forgetting?.name ?? "")\u{201D} from this screen?", isPresented: shown($forgetting), presenting: forgetting) { entry in
+            Button("Remove", role: .destructive) { library.forget(entry.file) }
             Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its file is not deleted. You can bring it back with Open file.")
         }
         .alert("Rename project", isPresented: shown($renaming), presenting: renaming) { entry in
             TextField("Name", text: $name)
             Button("Rename") { library.rename(entry, to: name) }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Delete \u{201C}\(deleting?.project?.displayName ?? "this file")\u{201D}?", isPresented: shown($deleting), presenting: deleting) { entry in
+        .alert("Delete \u{201C}\(deleting?.name ?? "")\u{201D}?", isPresented: shown($deleting), presenting: deleting) { entry in
             Button("Move to Trash", role: .destructive) { library.delete(entry) }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("The project and all its jobs go to the Trash.")
+            Text("The project\u{2019}s file, with all its jobs, goes to the Trash.")
         }
     }
-
-    private func startNew() { library.askNew = false; name = ""; creating = true }
 
     private func shown(_ entry: Binding<Library.Entry?>) -> Binding<Bool> {
         Binding(get: { entry.wrappedValue != nil }, set: { if !$0 { entry.wrappedValue = nil } })
@@ -96,24 +103,26 @@ struct ProjectCard: View {
     let open: () -> Void
     let rename: () -> Void
     let delete: () -> Void
+    var move: () -> Void = {}
+    var find: () -> Void = {}
+    var forget: () -> Void = {}
     @State private var hovering = false
 
     var body: some View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(entry.project?.displayName ?? "Unreadable file")
+                Text(entry.name)
                     .font(.system(size: 15, weight: .semibold)).foregroundStyle(Style.text)
                     .lineLimit(1)
                     .padding(.trailing, 30)
-                if let p = entry.project { summary(p) } else {
-                    Text("This file is damaged. It has been left as it is.")
-                        .font(.system(size: 12)).foregroundStyle(Style.color(.blocked))
+                if let p = entry.project { summary(p) } else if let t = entry.trouble {
+                    Text(t.text).font(.system(size: 12)).foregroundStyle(Style.color(.blocked))
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
-                    Text("Edited \(Day(entry.edited).short())").foregroundStyle(Style.muted)
+                    if entry.trouble != .missing { Text("Edited \(Day(entry.edited).short())").foregroundStyle(Style.muted) }
                     Spacer(minLength: 0)
-                    if let p = entry.project, p.usesDates, !p.jobs.allSatisfy(\.done) {
+                    if let p = entry.project, p.timed, !p.jobs.allSatisfy(\.done) {
                         let plan = Plan(p), late = plan.daysPast(p.target) != nil
                         Text("Finishes \(plan.finish?.short() ?? "")").foregroundStyle(late ? Style.high : Style.muted)
                             .help(late ? "Past its target of \(p.target!.short())" : "")
@@ -138,19 +147,24 @@ struct ProjectCard: View {
             Menu { actions } label: { Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(Style.muted) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .padding(15)
-                .accessibilityLabel("More for \(entry.project?.displayName ?? "unreadable file")")
+                .accessibilityLabel("More for \(entry.name)")
         }
         .contextMenu { actions }
+        .help((entry.file.path as NSString).abbreviatingWithTildeInPath)
     }
 
     @ViewBuilder private var actions: some View {
         if entry.project != nil {
             Button("Open", action: open)
             Button("Rename\u{2026}", action: rename)
+            Button("Move File\u{2026}", action: move)
         }
-        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.file]) }
+        if entry.trouble == .missing { Button("Find File\u{2026}", action: find) } else {
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.file]) }
+        }
         Divider()
-        Button("Delete\u{2026}", role: .destructive, action: delete)
+        if entry.isChosen { Button("Remove from This Screen\u{2026}", action: forget) }
+        if entry.trouble != .missing { Button("Delete\u{2026}", role: .destructive, action: delete) }
     }
 
     @ViewBuilder private func summary(_ p: Project) -> some View {

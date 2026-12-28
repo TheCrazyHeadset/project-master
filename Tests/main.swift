@@ -183,6 +183,9 @@ v = w; v.baseline = Baseline(plan(w)); v.jobs[0].days = 5
 check(plan(v).spans[fit]!.last > v.baseline!.item(fit)!.last && plan(w).spans[fit]!.last == v.baseline!.item(fit)!.last, "a baseline keeps the old dates")
 v.start = mon; v.target = mon; v.daysOff = [mon]; v.jobs[0].due = mon; v.jobs[0].startAfter = mon; v.jobs[0].startedAt = mon
 check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(v)) == v, "everything about dates is saved")
+check(!Project().timed && !up11.timed, "time tools start off")
+let dated10 = String(decoding: try JSONEncoder().encode(w), as: UTF8.self).replacingOccurrences(of: #","timed":false"#, with: "").replacingOccurrences(of: #""timed":false,"#, with: "")
+check(try !dated10.contains("timed") && JSONDecoder().decode(Project.self, from: Data(dated10.utf8)).timed, "a 1.0 project already using dates keeps its timeline")
 check(up11.jobs[0].days == 1 && up11.workdays.count == 7 && up11.start == nil, "files from before the timeline open")
 let silly = #"{"name":"B","sections":["E"],"jobs":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"T","section":"E","days":99999999,"wait":-5}],"workdays":[0,9]}"#
 let tame = try JSONDecoder().decode(Project.self, from: Data(silly.utf8))

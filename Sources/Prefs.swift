@@ -22,6 +22,8 @@ final class Prefs {
     var showSaved: Bool { didSet { save("showSaved", showSaved) } }
     var listWidth: Double { didSet { save("listWidth", listWidth) } }
     var mapWidth: Double { didSet { save("mapWidth", mapWidth) } }
+    /// The folder last picked for a project file.
+    var lastFolder: String { didSet { save("lastFolder", lastFolder) } }
     var sort: SortOrder { didSet { save("sort", sort.rawValue) } }
 
     static let steps = 28.0...110.0, dayWidths = 3.0...48.0, usualList = 420.0, usualMap = 500.0
@@ -49,6 +51,7 @@ final class Prefs {
         showSaved = flag("showSaved", true)
         listWidth = d.object(forKey: "listWidth") as? Double ?? Self.usualList
         mapWidth = d.object(forKey: "mapWidth") as? Double ?? Self.usualMap
+        lastFolder = d.string(forKey: "lastFolder") ?? ""
         sort = pick("sort", .list)
     }
 

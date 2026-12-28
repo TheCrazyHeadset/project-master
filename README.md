@@ -10,7 +10,7 @@ A small Mac app for projects whose jobs depend on each other. It runs entirely o
 - **Jobs:** sub jobs to any depth, priority, status, notes, where the work is being done, and a parts list with sources and order status.
 - **Prerequisites:** a job stays blocked until everything it needs is completed.
 - **Map:** the order jobs can be done in, step by step.
-- **Timeline:** real dates worked out from estimates and prerequisites.
+- **Time management tools:** turned on for each project in Settings. A timeline takes the place of the map, with real dates worked out from estimates and prerequisites.
   - Drag a bar to move a job, or its right edge to change the estimate.
   - Working days, days off, due dates, milestones and waiting time, such as paint drying.
   - The critical path, and how far every other job can slip.
@@ -25,14 +25,18 @@ Needs macOS 14 or later, on Apple silicon or Intel.
 
 ## Your data
 
-Each project is one JSON file in `~/Library/Application Support/Project Master/Projects`. Deleting a project moves its file to the Trash.
+Each project is one `.projectmaster` file, kept wherever you choose when you create it. Changes are saved to it as you make them.
+
+To use a project on another computer, copy its file there and double-click it, or click **Open file** on the home screen. Don't keep it open on two computers at once.
+
+To move a file later, use the ••• menu on its card, or Settings > Project. Projects made before version 1.2 are in `~/Library/Application Support/Project Master/Projects` until you move them. Deleting a project moves its file to the Trash.
 
 ## Build
 
 Needs Xcode 26 or later, for the app icon.
 
 ```sh
-./build.sh 1.0
+./build.sh 1.2
 ```
 
 This runs the tests and writes `Project Master.dmg`.

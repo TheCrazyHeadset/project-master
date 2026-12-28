@@ -4,7 +4,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static let library = Library.standard()
     func applicationDidFinishLaunching(_ n: Notification) { Self.library.prefs.apply() }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
-    func applicationWillTerminate(_ n: Notification) { Self.library.current?.flush() }
+    func application(_ app: NSApplication, open urls: [URL]) { if let u = urls.first { Self.library.openFile(u) } }
+
+    /// Quitting saves first, and asks if it can't.
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        app.mainWindow?.makeFirstResponder(nil)
+        guard let store = Self.library.current, !store.flush() else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Your latest changes to \u{201C}\(store.project.displayName)\u{201D} aren\u{2019}t saved."
+        alert.informativeText = "Go back to save them somewhere else, or quit and lose them."
+        alert.addButton(withTitle: "Go Back")
+        alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
+        return alert.runModal() == .alertFirstButtonReturn ? .terminateCancel : .terminateNow
+    }
 }
 
 @main
@@ -21,9 +33,11 @@ struct ProjectMasterApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Job") { store?.focusAdd += 1 }.keyboardShortcut("n").disabled(store == nil)
-                Button("New Project\u{2026}") { library.goHome(thenNew: true) }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New Project\u{2026}") { library.goHome { library.askNew() } }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("Open Project File\u{2026}") { library.goHome { library.askOpen() } }.keyboardShortcut("o")
                 Divider()
+                Button("Move Project File\u{2026}") { store?.saveElsewhere() }.disabled(store == nil)
                 Button("Show Project File in Finder") {
                     guard let store else { return }
                     store.flush()
@@ -36,12 +50,11 @@ struct ProjectMasterApp: App {
                 Button("All Projects") { library.goHome() }
                     .keyboardShortcut("h", modifiers: [.command, .shift])
                     .disabled(store == nil)
-                Button(store?.drawer == .map ? "Hide Dependency Map" : "Show Dependency Map") { store?.toggle(.map) }
-                    .keyboardShortcut("d")
-                    .disabled(store == nil)
-                Button(store?.drawer == .timeline ? "Hide Timeline" : "Show Timeline") { store?.toggle(.timeline) }
-                    .keyboardShortcut("t")
-                    .disabled(store == nil)
+                Button("\(store?.showDrawer == true ? "Hide" : "Show") \(store?.drawer == .timeline ? "Timeline" : "Dependency Map")") {
+                    store?.showDrawer.toggle()
+                }
+                .keyboardShortcut("d")
+                .disabled(store == nil)
                 Divider()
             }
             CommandMenu("Job") {
@@ -75,7 +88,7 @@ struct ContentView: View {
                 let list = min(max(prefs.listWidth, Self.listMin), listMax)
                 let room = total - list - 1
                 let map = min(max(prefs.mapWidth, Self.mapMin), room)
-                let open = store.drawer != nil && !store.project.jobs.isEmpty
+                let open = store.showDrawer && !store.project.jobs.isEmpty
                 // The map pushes the job aside when there is space for both, and covers it when there is not.
                 let push = open && room - map >= Self.detailMin
                 HStack(spacing: 0) {

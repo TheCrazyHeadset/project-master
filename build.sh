@@ -2,7 +2,7 @@
 # Builds "Project Master.dmg". Usage: ./build.sh [version]
 set -euo pipefail
 cd "${0:A:h}"
-VERSION="${1:-1.0}"
+VERSION="${1:-1.2}"
 NAME="Project Master"
 APP="build/stage/$NAME.app"
 
@@ -38,6 +38,18 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>NSHighResolutionCapable</key><true/>
+<key>CFBundleDocumentTypes</key><array><dict>
+<key>CFBundleTypeName</key><string>$NAME Project</string>
+<key>CFBundleTypeRole</key><string>Editor</string>
+<key>LSHandlerRank</key><string>Owner</string>
+<key>LSItemContentTypes</key><array><string>local.project-master.project</string></array>
+</dict></array>
+<key>UTExportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>local.project-master.project</string>
+<key>UTTypeDescription</key><string>$NAME Project</string>
+<key>UTTypeConformsTo</key><array><string>public.json</string></array>
+<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>projectmaster</string></array></dict>
+</dict></array>
 </dict></plist>
 PLIST
 
