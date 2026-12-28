@@ -2,7 +2,7 @@
 # Builds "Project Master.dmg". Usage: ./build.sh [version]
 set -euo pipefail
 cd "${0:A:h}"
-VERSION="${1:-1.2.1}"
+VERSION="${1:-1.2.2}"
 NAME="Project Master"
 APP="build/stage/$NAME.app"
 
@@ -14,7 +14,7 @@ PIDS=()
 for ARCH in arm64 x86_64; do
   swiftc -O -swift-version 5 -target $ARCH-apple-macos14.0 Sources/*.swift -o build/bin/app-$ARCH & PIDS+=($!)
 done
-swiftc -O -swift-version 5 Sources/{Day,Plan,Model,Schedule,Starter,Version}.swift Tests/main.swift -o build/bin/tests & PIDS+=($!)
+swiftc -O -swift-version 5 Sources/{Day,Plan,Model,Schedule,Version}.swift Tests/{main,Sample}.swift -o build/bin/tests & PIDS+=($!)
 xcrun actool Tools/AppIcon.icon --compile "$APP/Contents/Resources" --app-icon AppIcon --platform macosx \
   --minimum-deployment-target 14.0 --output-partial-info-plist build/icon.plist --errors --warnings > build/icon.log & PIDS+=($!)
 for P in $PIDS; do wait $P; done

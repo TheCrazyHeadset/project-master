@@ -29,6 +29,7 @@ struct ProjectSettings: View {
         Form {
             if let store = library.current {
                 Section(header: Text(store.project.displayName).font(Style.font(13, .semibold))) {
+                    PlaceField(store: store)
                     Toggle("Time management tools", isOn: Binding(get: { store.project.timed }, set: { store.project.timed = $0 }))
                     Text("On: a timeline, and a schedule on every job. Off: the dependency map, and no dates. Any dates you\u{2019}ve set are kept while this is off.")
                         .font(Style.font(12)).foregroundStyle(.secondary)
@@ -57,6 +58,24 @@ struct ProjectSettings: View {
         .formStyle(.grouped)
         .font(Style.font(13))
         .buttonStyle(NativeButton())
+    }
+}
+
+/// The open project's usual place of work.
+struct PlaceField: View {
+    let store: Store
+    @State private var place = ""
+
+    var body: some View {
+        TextField("Work is usually done at", text: $place)
+            .onSubmit(save)
+            .onAppear { place = store.home }
+            .onDisappear(perform: save)
+    }
+
+    private func save() {
+        store.setHome(place)
+        place = store.home
     }
 }
 

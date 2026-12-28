@@ -49,7 +49,7 @@ struct PlanSettings: View {
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     title("Working days")
-                    HStack(spacing: 4) { ForEach(week, id: \.self) { day($0) } }
+                    WeekdayPicker(days: p.workdays) { store.toggleWorkday($0) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     title("Days off")
@@ -93,22 +93,6 @@ struct PlanSettings: View {
         Text(s).font(Style.font(13, .semibold)).foregroundStyle(Style.text)
     }
 
-    /// Weekday numbers in the order this Mac's calendar shows them.
-    private var week: [Int] { let f = Calendar.current.firstWeekday; return (0..<7).map { (f - 1 + $0) % 7 + 1 } }
-
-    private func day(_ n: Int) -> some View {
-        let on = store.project.workdays.contains(n), name = Calendar.current.weekdaySymbols[n - 1]
-        return Button { store.toggleWorkday(n) } label: {
-            Text(Calendar.current.shortWeekdaySymbols[n - 1].prefix(2))
-                .font(Style.font(12, on ? .medium : .regular))
-                .foregroundStyle(on ? Color.white : Style.muted)
-                .frame(width: 30 + 2 * Style.extra, height: 24 + Style.extra)
-                .background(on ? Style.accent : Style.track, in: RoundedRectangle(cornerRadius: Style.radius - 2, style: .continuous))
-        }
-        .buttonStyle(BareButton())
-        .help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
-    }
-
     /// Days off next to each other, shown as one line.
     private var runs: [[Day]] {
         store.project.daysOff.sorted().reduce(into: []) { out, d in
@@ -136,6 +120,30 @@ struct DayPicker: View {
                    in: from.date...to.date, displayedComponents: .date)
             .datePickerStyle(.compact).labelsHidden().fixedSize()
             .accessibilityLabel(label)
+    }
+}
+
+struct WeekdayPicker: View {
+    let days: Set<Int>
+    let toggle: (Int) -> Void
+
+    var body: some View {
+        // In the order this Mac's calendar shows them.
+        let first = Calendar.current.firstWeekday
+        HStack(spacing: 4) { ForEach((0..<7).map { (first - 1 + $0) % 7 + 1 }, id: \.self) { day($0) } }
+    }
+
+    private func day(_ n: Int) -> some View {
+        let on = days.contains(n), name = Calendar.current.weekdaySymbols[n - 1]
+        return Button { toggle(n) } label: {
+            Text(Calendar.current.shortWeekdaySymbols[n - 1].prefix(2))
+                .font(Style.font(12, on ? .medium : .regular))
+                .foregroundStyle(on ? Color.white : Style.muted)
+                .frame(width: 30 + 2 * Style.extra, height: 24 + Style.extra)
+                .background(on ? Style.accent : Style.track, in: RoundedRectangle(cornerRadius: Style.radius - 2, style: .continuous))
+        }
+        .buttonStyle(BareButton())
+        .help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

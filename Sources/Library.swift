@@ -43,7 +43,7 @@ final class Library {
     @ObservationIgnored private let list: URL
     @ObservationIgnored private let trash: (URL) throws -> Void
 
-    /// `legacy` is where the list was kept when the app was called Motorcycle Rebuild.
+    /// `legacy` is where the list was kept under the app’s first name.
     init(root: URL, legacy: URL? = nil, prefs: Prefs = Prefs(),
          trash: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
         self.prefs = prefs
@@ -219,12 +219,12 @@ final class Library {
             problem = "Another of your projects is already kept in that file. Choose a different name or place."
             return
         }
-        let p = setup.project(homePlace: prefs.homePlace), file = place ?? newFile()
+        let p = setup.project(shop: prefs.homePlace), file = place ?? newFile()
         attempt {
             try p.write(to: file)
             remember(file)
             refresh()
-            if show(file) { settingUp = false; current?.select(p.jobs.first?.id) }
+            if show(file) { settingUp = false }
         }
     }
 
@@ -248,14 +248,14 @@ final class Library {
         refresh()
     }
 
-    /// Renames your own shop, on every job done there in every project.
+    /// Renames your own shop, on every job done there in every project that doesn’t name a place of its own.
     func renameHome(_ new: String) {
         let s = new.trimmingCharacters(in: .whitespacesAndNewlines), old = prefs.homePlace
         guard !s.isEmpty, s != old else { return }
-        current?.project.renamePlace(old, to: s)
+        if current?.project.place == nil { current?.project.renamePlace(old, to: s) }
         attempt {
             for e in entries where current.map({ !same($0.file, e.file) }) ?? true {
-                guard let was = try? Project.read(e.file) else { continue }
+                guard let was = try? Project.read(e.file), was.place == nil else { continue }
                 var p = was
                 p.renamePlace(old, to: s)
                 if p != was {
@@ -286,6 +286,12 @@ extension Project {
         let data = try encoder.encode(self)
         try data.write(to: file, options: .atomic)
         return data
+    }
+
+    /// Nil when it is just the shop named in Settings.
+    static func ownPlace(_ s: String, shop: String) -> String? {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty || t == shop ? nil : t
     }
 
     mutating func renamePlace(_ old: String, to new: String) {

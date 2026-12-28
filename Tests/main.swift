@@ -88,7 +88,7 @@ check(o.neighbour(of: ids[0], by: -1) == nil && o.neighbour(of: ids[0], by: 1) =
 
 // Version 1.0 file
 let old = """
-{"name":"Old bike","sections":["Engine"],"jobs":[
+{"name":"Old project","sections":["Engine"],"jobs":[
 {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"Strip","section":"Engine","notes":"n","done":true,"doneAt":788000000,"prereqs":[]},
 {"id":"6F9619FF-8B86-D011-B42D-00C04FC964FE","title":"Build","section":"Engine","notes":"","done":false,"prereqs":["6F9619FF-8B86-D011-B42D-00C04FC964FF"]}]}
 """
@@ -103,15 +103,15 @@ full.jobs[0].parts = [Part(name: "Lever", source: "eBay", status: .ordered)]
 full.jobs[0].place = "Bobs Hardware"
 check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(full)) == full, "save and load round trip")
 
-// Starter list and its map
+// The sample project and its map
 var st = Project()
-Starter.fill(&st)
-let keys = Starter.plan.flatMap { $0.rows.map(\.key) }
-check(Set(keys).count == keys.count && sound(st), "starter list is valid (\(st.jobs.count) jobs)")
-check(timed(st), "starter schedule: \(Schedule(st).steps) steps, nothing starts early")
+Sample.fill(&st)
+let keys = Sample.plan.flatMap { $0.rows.map(\.key) }
+check(Set(keys).count == keys.count && sound(st), "sample project is valid (\(st.jobs.count) jobs)")
+check(timed(st), "sample schedule: \(Schedule(st).steps) steps, nothing starts early")
 var steps = 0
 while let next = st.jobs.first(where: { st.canComplete($0) }) { st.complete(next.id); steps += 1 }
-check(steps == st.jobs.count, "starter list can be finished start to end")
+check(steps == st.jobs.count, "sample project can be finished start to end")
 
 // Random edits
 var okRules = true, okMaps = true, okFinish = true, edits = 0
@@ -272,6 +272,22 @@ check(shifted("D", -1, ["A", "D"]) == "DABC" && shifted("A", 1, ["A", "C"]) == "
 q.shift(section: "D", by: -1, among: q.sections); q.tidySections()
 check(q.sections == ["A", "B", "D", "C"] && q.jobs == wasJobs, "jobs are untouched and the order holds")
 check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(q)).sections == q.sections, "the order is saved")
+
+// MARK: Sections with no jobs
+
+var e = Project()
+check(e.addSection(" Paint ") == "Paint" && e.addSection("Trim") == "Trim" && e.sections == ["Paint", "Trim"] && e.jobs.isEmpty, "sections can be made before any job")
+check(e.addSection("paint") == "Paint" && e.addSection("  ") == nil && e.sections.count == 2, "no blank or repeated sections")
+let only = e.addJob(title: "Sand", section: "Paint")
+_ = e.delete(only)
+check(e.sections == ["Paint", "Trim"], "a section stays when its last job goes")
+check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(e)) == e, "empty sections are saved")
+_ = e.addJob(title: "Sand", section: "Paint")
+e.delete(section: "Paint"); check(e.sections.contains("Paint") && e.jobs.count == 1, "a section with jobs can't be deleted")
+e.delete(section: "Trim"); check(e.sections == ["Paint"], "an empty one can")
+let odd = #"{"name":"B","sections":["E","E","F"],"jobs":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"T","section":"G"}]}"#
+check(try JSONDecoder().decode(Project.self, from: Data(odd.utf8)).sections == ["E", "F", "G"], "repeated and missing sections in a file are put right")
+e.place = "Home"; check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(e)).place == "Home", "a project's own place is saved")
 
 // MARK: Version numbers
 

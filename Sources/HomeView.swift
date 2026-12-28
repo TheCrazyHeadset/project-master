@@ -14,7 +14,7 @@ struct RootView: View {
         }
         .modifier(ProblemAlert(library: library, inSetup: false))
         .sheet(isPresented: $library.settingUp) {
-            NewProjectView(cancel: { library.settingUp = false }, create: { library.askWhere($0) })
+            NewProjectView(shop: library.prefs.homePlace, cancel: { library.settingUp = false }, create: { library.askWhere($0) })
                 .modifier(ProblemAlert(library: library, inSetup: true))
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in library.checkDisk() }

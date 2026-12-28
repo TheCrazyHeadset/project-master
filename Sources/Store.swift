@@ -20,6 +20,7 @@ enum Removal: Equatable {
     case job(UUID)
     case part(UUID, job: UUID)
     case prerequisite(UUID, job: UUID)
+    case section(String)
     case daysOff([Day])
     case baseline(replace: Bool)
 }
@@ -30,7 +31,9 @@ enum Drawer { case map, timeline }
 @Observable
 final class Store {
     var project: Project { didSet { if project != oldValue { cachedPlan = nil; if !loading { scheduleSave() } } } }
-    var selection: UUID?
+    var selection: UUID? { didSet { if selection != oldValue { addTo = nil } } }
+    /// The section picked for the next job, when that isn’t the selected job’s.
+    var addTo: String?
     var filter: Filter = .all
     var search = ""
     var notice: Notice?
@@ -55,6 +58,7 @@ final class Store {
     }
     /// Bumped to ask the add field to take the keyboard.
     var focusAdd = 0
+    var focusSection = 0
 
     private(set) var file: URL
     /// What the file held when it was last read or written here, to notice changes made elsewhere.
@@ -173,13 +177,14 @@ final class Store {
         return project.sorted(hits, by: sort, completedLast: prefs.completedLast, plan: sort == .date ? plan : nil).map { Row(job: $0, depth: 0) }
     }
 
-    var visibleSections: [String] { project.sections.filter { !rows(in: $0).isEmpty } }
+    /// A filter or search leaves out sections with nothing to show. Otherwise empty ones are listed too.
+    var visibleSections: [String] { isOutline ? project.sections : project.sections.filter { !rows(in: $0).isEmpty } }
     var visibleJobs: [Job] { project.sections.flatMap { rows(in: $0) }.map(\.job) }
 
     /// Places used so far, for quick picking.
     func knownPlaces(besides job: Job) -> [String] {
         var seen: Set<String> = [job.place.lowercased(), ""]
-        return ([prefs.homePlace] + project.jobs.map(\.place))
+        return ([home] + project.jobs.map(\.place))
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { seen.insert($0.lowercased()).inserted }
     }
@@ -244,19 +249,32 @@ final class Store {
         guard !t.isEmpty else { return }
         if filter != .all && filter != .ready { filter = .all }
         search = ""
-        select(project.addJob(title: t, section: addSection, place: prefs.homePlace, priority: prefs.newPriority))
+        select(project.addJob(title: t, section: addSection, place: home, priority: prefs.newPriority))
     }
 
     func addSubJob(_ title: String, to id: UUID) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         guard let new = project.addSubJob(title: t, to: id), !prefs.inherit else { return }
-        edit(new) { $0.place = self.prefs.homePlace; $0.priority = self.prefs.newPriority }
+        edit(new) { $0.place = self.home; $0.priority = self.prefs.newPriority }
     }
 
-    /// New jobs land in the selected job's section.
+    /// New jobs land in the section picked for them, or the selected job's.
     var addSection: String {
-        selection.flatMap { project.job($0)?.section } ?? project.sections.last ?? "General"
+        addTo.flatMap { project.sections.contains($0) ? $0 : nil } ?? selection.flatMap { project.job($0)?.section }
+            ?? project.jobs.last?.section ?? project.sections.first ?? "General"
+    }
+
+    /// Makes a section, ready for its first job.
+    func newSection(_ name: String) {
+        if let s = project.addSection(name) { addTo = s }
+    }
+
+    /// Shows the whole list, with the cursor in the box for a new section.
+    func askSection() {
+        filter = .all
+        search = ""
+        DispatchQueue.main.async { self.focusSection += 1 }
     }
 
     func delete(_ id: UUID) {
@@ -273,6 +291,7 @@ final class Store {
         case .job(let id): delete(id)
         case .part(let part, let job): edit(job) { $0.parts.removeAll { $0.id == part } }
         case .prerequisite(let p, let job): project.remove(prereq: p, from: job)
+        case .section(let s): project.delete(section: s)
         case .daysOff(let days): project.daysOff.removeAll { days.contains($0) }
         case .baseline(let replace): if replace { savePlan() } else { project.baseline = nil }
         }
@@ -295,6 +314,8 @@ final class Store {
         case .prerequisite(let p, let job):
             return ("Remove \u{201C}\(title(p))\u{201D} as a prerequisite?",
                     "\u{201C}\(title(job))\u{201D} will no longer wait for it. The job itself is not deleted.", "Remove")
+        case .section(let s):
+            return ("Delete the section \u{201C}\(s)\u{201D}?", "It has no jobs in it.", "Delete")
         case .daysOff(let d):
             let name = d.first.map { $0.short(to: d.last!, from: today) } ?? ""
             return ("Remove \(name) from the days off?", "Jobs can be planned on \(d.count == 1 ? "that day" : "those days") again.", "Remove")
@@ -376,14 +397,18 @@ final class Store {
         notice = nil
     }
 
-    func loadStarter() {
-        Starter.fill(&project)
-        for i in project.jobs.indices where project.jobs[i].place == Job.homePlace { project.jobs[i].place = prefs.homePlace }
-        select(project.jobs.first?.id)
+    /// Where most of this project's work is done.
+    var home: String { project.place ?? prefs.homePlace }
+
+    /// Changes it, on every job done there. Blank goes back to the shop named in Settings.
+    func setHome(_ new: String) {
+        let old = home
+        project.place = Project.ownPlace(new, shop: prefs.homePlace)
+        if home != old { project.renamePlace(old, to: home) }
     }
 
     func isHome(_ place: String) -> Bool {
-        place.trimmingCharacters(in: .whitespaces).lowercased() == prefs.homePlace.lowercased()
+        place.trimmingCharacters(in: .whitespaces).lowercased() == home.lowercased()
     }
 
     // MARK: Editing

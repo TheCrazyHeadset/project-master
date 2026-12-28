@@ -106,6 +106,8 @@ struct Project: Codable, Equatable {
     var baseline: Baseline?
     /// Time management tools: the timeline in place of the map, and a schedule on each job.
     var timed = false
+    /// Where most of the work is done, when that isn’t the shop named in Settings.
+    var place: String?
 
     init() {}
 
@@ -122,7 +124,9 @@ struct Project: Codable, Equatable {
         baseline = try c.decodeIfPresent(Baseline.self, forKey: .baseline)
         // Files from 1.0 have no such setting, so it is on where dates were already in use.
         timed = try c.decodeIfPresent(Bool.self, forKey: .timed) ?? usesDates
+        place = try c.decodeIfPresent(String.self, forKey: .place)
         try validate(decoder)
+        tidySections()
     }
 
     /// Refuses a damaged file, which the app then shows but never overwrites. Links to jobs that are gone are dropped.
@@ -158,6 +162,7 @@ struct Project: Codable, Equatable {
         try c.encode(daysOff, forKey: .daysOff)
         try c.encodeIfPresent(baseline, forKey: .baseline)
         try c.encode(timed, forKey: .timed)
+        try c.encodeIfPresent(place, forKey: .place)
     }
 
     private var usesDates: Bool {
@@ -165,7 +170,7 @@ struct Project: Codable, Equatable {
             || jobs.contains { $0.days != 1 || $0.wait > 0 || $0.due != nil || $0.startAfter != nil }
     }
 
-    private enum CodingKeys: String, CodingKey { case name, sections, jobs, start, target, workdays, daysOff, baseline, timed }
+    private enum CodingKeys: String, CodingKey { case name, sections, jobs, start, target, workdays, daysOff, baseline, timed, place }
 
     func job(_ id: UUID) -> Job? { jobs.first { $0.id == id } }
     func index(_ id: UUID) -> Int? { jobs.firstIndex { $0.id == id } }
@@ -453,11 +458,26 @@ struct Project: Codable, Equatable {
         sections.insert(s, at: sections.firstIndex(of: other)! + (step > 0 ? 1 : 0))
     }
 
-    /// Drops empty sections and lists any new ones at the end.
+    /// Makes a section with nothing in it yet. Gives back the one to use, which may already be there.
+    @discardableResult
+    mutating func addSection(_ name: String) -> String? {
+        let s = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return nil }
+        if let known = sections.first(where: { $0.caseInsensitiveCompare(s) == .orderedSame }) { return known }
+        sections.append(s)
+        return s
+    }
+
+    /// Only a section with no jobs can be deleted.
+    mutating func delete(section: String) {
+        if !jobs.contains(where: { $0.section == section }) { sections.removeAll { $0 == section } }
+    }
+
+    /// Lists every section once, adding any that only a job knows about. Empty ones stay until they are deleted.
     mutating func tidySections() {
-        let used = Set(jobs.map(\.section))
-        sections.removeAll { !used.contains($0) }
-        for job in jobs where !sections.contains(job.section) { sections.append(job.section) }
+        var seen: Set<String> = []
+        sections.removeAll { !seen.insert($0).inserted }
+        for job in jobs where seen.insert(job.section).inserted { sections.append(job.section) }
     }
 
     // MARK: Display order

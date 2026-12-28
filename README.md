@@ -6,8 +6,9 @@ A small Mac app for projects whose jobs depend on each other. It runs entirely o
 
 ## What it does
 
-- **Projects:** a home screen with a card for each project.
-- **Jobs:** grouped in sections you can put in any order, with sub jobs to any depth, priority, status, notes, where the work is being done, and a parts list with sources and order status.
+- **Projects:** a home screen with a card for each project, and a short setup screen for new ones: sections, where the work is done, and dates if you want them.
+- **Sections:** make them before or after the jobs, and put them in any order.
+- **Jobs:** sub jobs to any depth, priority, status, notes, where the work is being done, and a parts list with sources and order status.
 - **Prerequisites:** a job stays blocked until everything it needs is completed.
 - **Map:** the order jobs can be done in, step by step.
 - **Time management tools:** turned on for each project in Settings. A timeline takes the place of the map, with real dates worked out from estimates and prerequisites.
@@ -40,7 +41,7 @@ To move a file later, use the ••• menu on its card, or Settings > Project.
 Needs Xcode 26 or later, for the app icon.
 
 ```sh
-./build.sh 1.2.1
+./build.sh 1.2.2
 ```
 
 This runs the tests and writes `Project Master.dmg`.

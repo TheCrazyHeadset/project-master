@@ -95,20 +95,7 @@ struct ListPane: View {
     }
 
     @ViewBuilder private var list: some View {
-        if store.project.jobs.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("No jobs yet").font(Style.font(15, .semibold)).foregroundStyle(Style.text)
-                Text("Add your own below, or load a typical motorcycle rebuild with the prerequisites already set. You can change or delete anything in it.")
-                    .font(Style.font(13)).foregroundStyle(Style.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button("Load motorcycle rebuild") {
-                    store.loadStarter()
-                }
-                .nativeButton(primary: true)
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } else if store.visibleJobs.isEmpty {
+        if !store.isOutline && !store.project.jobs.isEmpty && store.visibleJobs.isEmpty {
             Text(store.search.isEmpty ? emptyText : "Nothing matches \u{201C}\(store.search)\u{201D}.")
                 .font(Style.font(13)).foregroundStyle(Style.muted)
                 .padding(16)
@@ -120,8 +107,9 @@ struct ListPane: View {
                         let shown = store.visibleSections
                         ForEach(store.project.sections, id: \.self) { section in
                             let rows = store.rows(in: section)
-                            if !rows.isEmpty {
+                            if shown.contains(section) {
                                 SectionHeader(store: store, section: section, shown: shown)
+                                if rows.isEmpty { empty(section) }
                                 ForEach(rows) { row in
                                     VStack(spacing: 0) {
                                         JobRow(store: store, job: row.job, depth: row.depth)
@@ -131,13 +119,41 @@ struct ListPane: View {
                                 }
                             }
                         }
+                        if store.isOutline || store.project.jobs.isEmpty {
+                            if store.project.sections.isEmpty {
+                                Text("No jobs yet. Add one below, or make sections first to keep them in groups.")
+                                    .font(Style.font(13)).foregroundStyle(Style.muted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding([.horizontal, .top], 16)
+                            }
+                            NewSectionRow(store: store).id("new section")
+                        }
                     }
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.visibleJobs.map(\.id))
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.visibleSections + store.visibleJobs.map(\.id.uuidString))
                 }
                 .onChange(of: store.selection) { _, id in
                     if let id { proxy.scrollTo(id) }
                 }
+                .onChange(of: store.focusSection) { proxy.scrollTo("new section") }
             }
+        }
+    }
+
+    private func empty(_ section: String) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("No jobs yet").foregroundStyle(Style.muted)
+                Spacer()
+                Button("Add a job") { store.addTo = section; store.focusAdd += 1 }
+                    .buttonStyle(BareButton()).foregroundStyle(Style.accent)
+                    .accessibilityLabel("Add a job to \(section)")
+            }
+            .font(Style.font(13))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(Style.panel)
+            Rule()
         }
     }
 
@@ -178,6 +194,37 @@ struct ListPane: View {
     }
 }
 
+/// At the end of the list, where the new section will go.
+struct NewSectionRow: View {
+    let store: Store
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("New section", text: $name, prompt: Text("New section").foregroundStyle(Style.muted))
+                .textFieldStyle(.plain)
+                .font(Style.font(13))
+                .foregroundStyle(Style.text)
+                .focused($focused)
+                .onSubmit(add)
+                .padding(.horizontal, 8)
+                .frame(height: 28 + Style.extra)
+                .box(focused: focused)
+            Button("Add section", action: add)
+                .nativeButton()
+                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding(12)
+        .onChange(of: store.focusSection) { focused = true }
+    }
+
+    private func add() {
+        store.newSection(name)
+        name = ""
+    }
+}
+
 struct SectionHeader: View {
     let store: Store
     let section: String
@@ -199,9 +246,16 @@ struct SectionHeader: View {
             MoveArrows(name: section, up: can(-1), down: can(1), why: shown.count > 1 ? nil : "This is the only section here") {
                 store.project.shift(section: section, by: $0, among: shown)
             }
-            Text("\(jobs.filter(\.done).count)/\(jobs.count)")
-                .font(Style.font(12).monospacedDigit())
-                .foregroundStyle(Style.muted)
+            if jobs.isEmpty {
+                Button("Delete") { store.removal = .section(section) }
+                    .buttonStyle(BareButton())
+                    .font(Style.font(12)).foregroundStyle(Style.muted)
+                    .accessibilityLabel("Delete the section \(section)")
+            } else {
+                Text("\(jobs.filter(\.done).count)/\(jobs.count)")
+                    .font(Style.font(12).monospacedDigit())
+                    .foregroundStyle(Style.muted)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 14)
