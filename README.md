@@ -1,6 +1,6 @@
 # Project Master
 
-A small Mac app for projects whose jobs depend on each other. It runs entirely on your Mac: no account, no network access, nothing else to install.
+A small Mac app for projects whose jobs depend on each other. It runs entirely on your Mac: no account, and nothing else to install.
 
 ![A project with its timeline open](docs/timeline.png)
 
@@ -23,6 +23,10 @@ Needs macOS 14 or later, on Apple silicon or Intel.
 1. Download `Project Master.dmg` from [Releases](../../releases) and drag the app into Applications.
 2. The app is not notarized by Apple, so macOS blocks it the first time. Open **System Settings > Privacy & Security** and click **Open Anyway**.
 
+## Updates
+
+Once a day the app asks GitHub for the number of the latest release, and tells you on the home screen if it is newer. That is the only time it goes online. It sends nothing about you or your projects, and you can turn it off in Settings > General. To update, replace the app in Applications. Your projects are kept separately.
+
 ## Your data
 
 Each project is one `.projectmaster` file, kept wherever you choose when you create it. Changes are saved to it as you make them.
@@ -36,7 +40,7 @@ To move a file later, use the ••• menu on its card, or Settings > Project.
 Needs Xcode 26 or later, for the app icon.
 
 ```sh
-./build.sh 1.3
+./build.sh 1.5
 ```
 
 This runs the tests and writes `Project Master.dmg`.

@@ -30,7 +30,7 @@ struct HomeView: View {
         VStack(spacing: 0) {
             Rule()
             HStack(spacing: 20) {
-                Text("Projects").font(.system(size: 20, weight: .semibold)).foregroundStyle(Style.text)
+                Text("Projects").font(Style.font(20, .semibold)).foregroundStyle(Style.text)
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
                     Button("Open file") { library.askOpen() }
@@ -48,11 +48,15 @@ struct HomeView: View {
             .frame(height: 52)
             .background(Style.panel)
             Rule()
+            if let v = library.updater.offer {
+                UpdateBar(updater: library.updater, version: v)
+                Rule()
+            }
             if library.entries.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("No projects yet").font(.system(size: 15, weight: .semibold)).foregroundStyle(Style.text)
+                    Text("No projects yet").font(Style.font(15, .semibold)).foregroundStyle(Style.text)
                     Text("Make one for anything with jobs to work through. Each project is one file, kept wherever you choose. To bring one from another computer, copy its file here and click Open file.")
-                        .font(.system(size: 13)).foregroundStyle(Style.muted)
+                        .font(Style.font(13)).foregroundStyle(Style.muted)
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -112,11 +116,11 @@ struct ProjectCard: View {
         Button(action: open) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(entry.name)
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Style.text)
+                    .font(Style.font(15, .semibold)).foregroundStyle(Style.text)
                     .lineLimit(1)
                     .padding(.trailing, 30)
                 if let p = entry.project { summary(p) } else if let t = entry.trouble {
-                    Text(t.text).font(.system(size: 12)).foregroundStyle(Style.color(.blocked))
+                    Text(t.text).font(Style.font(12)).foregroundStyle(Style.color(.blocked))
                 }
                 Spacer(minLength: 0)
                 HStack(spacing: 8) {
@@ -128,11 +132,11 @@ struct ProjectCard: View {
                             .help(late ? "Past its target of \(p.target!.short())" : "")
                     }
                 }
-                .font(.system(size: 12)).lineLimit(1)
+                .font(Style.font(12)).lineLimit(1)
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 156)
+            .frame(height: 156 + 6 * Style.extra)
             .box(Style.group)
             .overlay {
                 if hovering && entry.project != nil {
@@ -144,7 +148,7 @@ struct ProjectCard: View {
         .disabled(entry.project == nil)
         .onHover { hovering = $0 }
         .overlay(alignment: .topTrailing) {
-            Menu { actions } label: { Image(systemName: "ellipsis.circle").font(.system(size: 15)).foregroundStyle(Style.muted) }
+            Menu { actions } label: { Image(systemName: "ellipsis.circle").font(Style.font(15)).foregroundStyle(Style.muted) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .padding(15)
                 .accessibilityLabel("More for \(entry.name)")
@@ -170,7 +174,7 @@ struct ProjectCard: View {
     @ViewBuilder private func summary(_ p: Project) -> some View {
         let total = p.jobs.count, done = p.jobs.filter(\.done).count
         if total == 0 {
-            Text("No jobs yet").font(.system(size: 13)).foregroundStyle(Style.muted)
+            Text("No jobs yet").font(Style.font(13)).foregroundStyle(Style.muted)
         } else {
             let states = p.jobs.map(p.status)
             GeometryReader { g in
@@ -182,10 +186,10 @@ struct ProjectCard: View {
             .frame(height: 6)
             .clipShape(Capsule())
             .accessibilityHidden(true)
-            Text("\(done) of \(total) completed").font(.system(size: 13)).foregroundStyle(Style.text)
+            Text("\(done) of \(total) completed").font(Style.font(13)).foregroundStyle(Style.text)
             if done < total {
                 Text("\(states.filter { $0 == .working }.count) working, \(states.filter { $0 == .ready }.count) ready to start")
-                    .font(.system(size: 12)).foregroundStyle(Style.muted)
+                    .font(Style.font(12)).foregroundStyle(Style.muted)
             }
         }
     }

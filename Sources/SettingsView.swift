@@ -28,13 +28,13 @@ struct ProjectSettings: View {
     var body: some View {
         Form {
             if let store = library.current {
-                Section(store.project.displayName) {
+                Section(header: Text(store.project.displayName).font(Style.font(13, .semibold))) {
                     Toggle("Time management tools", isOn: Binding(get: { store.project.timed }, set: { store.project.timed = $0 }))
                     Text("On: a timeline, and a schedule on every job. Off: the dependency map, and no dates. Any dates you\u{2019}ve set are kept while this is off.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(Style.font(12)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Section("Project File") {
+                Section(header: Text("Project File").font(Style.font(13, .semibold))) {
                     LabeledContent("Saved in") {
                         Text((store.file.path as NSString).abbreviatingWithTildeInPath)
                             .lineLimit(2).truncationMode(.middle).textSelection(.enabled)
@@ -47,7 +47,7 @@ struct ProjectSettings: View {
                         }
                     }
                     Text("Everything in this project is in this one file, and changes are saved to it as you make them. To use it on another computer, copy the file there and open it with Project Master.")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .font(Style.font(12)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
@@ -55,6 +55,8 @@ struct ProjectSettings: View {
             }
         }
         .formStyle(.grouped)
+        .font(Style.font(13))
+        .buttonStyle(NativeButton())
     }
 }
 
@@ -65,27 +67,36 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            Section("Projects") {
+            Section(header: Text("Projects").font(Style.font(13, .semibold))) {
                 TextField("Your shop is called", text: $home)
                     .onSubmit { library.renameHome(home) }
             }
-            Section("New Jobs") {
+            Section(header: Text("New Jobs").font(Style.font(13, .semibold))) {
                 Picker("Priority", selection: $prefs.newPriority) {
                     ForEach(Priority.allCases, id: \.self) { Text($0.label) }
                 }
                 Toggle("Sub jobs copy the main job\u{2019}s place and priority", isOn: $prefs.inherit)
             }
-            Section("List") {
+            Section(header: Text("List").font(Style.font(13, .semibold))) {
                 Toggle("Move completed jobs to the bottom of their section", isOn: $prefs.completedLast)
+            }
+            Section(header: Text("Updates").font(Style.font(13, .semibold))) {
+                Toggle("Check for updates once a day", isOn: $prefs.autoUpdate)
+                LabeledContent("Version \(library.updater.current.description)") {
+                    Button(library.updater.checking ? "Checking\u{2026}" : "Check Now") { Task { await library.updater.ask() } }
+                        .disabled(library.updater.checking)
+                }
             }
             Section {
                 Button("Restore Default Settings") { prefs.reset() }
             } footer: {
                 Text("Does not change your jobs, your projects\u{2019} names or your shop\u{2019}s name.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(Style.font(11)).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
+        .font(Style.font(13))
+        .buttonStyle(NativeButton())
         .onAppear { home = prefs.homePlace }
         .onDisappear { library.renameHome(home) }
     }
@@ -101,12 +112,14 @@ struct AppearanceSettings: View {
                 Text("Dark").tag(Appearance.dark)
             }
             .pickerStyle(.segmented)
-            Picker("List text size", selection: $prefs.textSize) {
+            Picker("Text size", selection: $prefs.textSize) {
                 ForEach(TextSize.allCases, id: \.self) { Text($0.label) }
             }
             .pickerStyle(.segmented)
         }
         .formStyle(.grouped)
+        .font(Style.font(13))
+        .buttonStyle(NativeButton())
     }
 }
 
@@ -121,13 +134,15 @@ struct MapSettings: View {
             .pickerStyle(.segmented)
             Toggle("Show arrows between jobs", isOn: $prefs.mapArrows)
             Toggle("Show completed jobs", isOn: $prefs.mapCompleted)
-            Section("Map") { Slider(value: $prefs.stepWidth, in: Prefs.steps) { Text("Step width") } }
-            Section("Timeline") {
+            Section(header: Text("Map").font(Style.font(13, .semibold))) { Slider(value: $prefs.stepWidth, in: Prefs.steps) { Text("Step width") } }
+            Section(header: Text("Timeline").font(Style.font(13, .semibold))) {
                 Toggle("Outline critical jobs", isOn: $prefs.showCritical)
                 Toggle("Show the saved plan", isOn: $prefs.showSaved)
                 Slider(value: $prefs.dayWidth, in: Prefs.dayWidths) { Text("Day width") }
             }
         }
         .formStyle(.grouped)
+        .font(Style.font(13))
+        .buttonStyle(NativeButton())
     }
 }

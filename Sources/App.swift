@@ -3,6 +3,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static let library = Library.standard()
     func applicationDidFinishLaunching(_ n: Notification) { Self.library.prefs.apply() }
+    func applicationDidBecomeActive(_ n: Notification) { Task { await Self.library.updater.checkIfDue() } }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
     func application(_ app: NSApplication, open urls: [URL]) { if let u = urls.first { Self.library.openFile(u) } }
 
@@ -31,6 +32,9 @@ struct ProjectMasterApp: App {
         }
         .defaultSize(width: 1320, height: 820)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates\u{2026}") { Task { await library.updater.ask() } }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Job") { store?.focusAdd += 1 }.keyboardShortcut("n").disabled(store == nil)
                 Button("New Project\u{2026}") { library.goHome { library.askNew() } }
@@ -62,6 +66,13 @@ struct ProjectMasterApp: App {
                     .keyboardShortcut(.return)
                     .disabled(store?.selection == nil)
                 Divider()
+                Button("Move Up") { if let store, let id = store.selection { store.shift(id, by: -1) } }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                    .disabled(store?.selection.map { store!.canShift($0, by: -1) } != true)
+                Button("Move Down") { if let store, let id = store.selection { store.shift(id, by: 1) } }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                    .disabled(store?.selection.map { store!.canShift($0, by: 1) } != true)
+                Divider()
                 Button("Previous Job") { store?.step(-1) }.keyboardShortcut("[").disabled(store == nil)
                 Button("Next Job") { store?.step(1) }.keyboardShortcut("]").disabled(store == nil)
             }
@@ -75,7 +86,10 @@ struct ContentView: View {
     let goHome: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    static let listMin: CGFloat = 290, mapMin: CGFloat = 280, detailMin: CGFloat = 380
+    /// Larger text needs a little more room.
+    static var listMin: CGFloat { 290 + 24 * max(Style.extra, 0) }
+    static var mapMin: CGFloat { 280 + 20 * max(Style.extra, 0) }
+    static var detailMin: CGFloat { 380 + 20 * max(Style.extra, 0) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -140,7 +154,7 @@ struct ContentView: View {
             DetailPane(store: store, job: job).id(job.id)
         } else {
             Text(store.project.jobs.isEmpty ? "" : "Select a job to see its details.")
-                .font(.system(size: 13)).foregroundStyle(Style.muted)
+                .font(Style.font(13)).foregroundStyle(Style.muted)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Style.back)
         }

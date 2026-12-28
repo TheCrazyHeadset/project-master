@@ -34,6 +34,7 @@ final class Library {
     private(set) var current: Store?
     var problem: String?
     let prefs: Prefs
+    let updater: Updater
     @ObservationIgnored let folder: URL
     /// Files kept outside the app's folder, remembered in `list`.
     @ObservationIgnored private var chosen: [URL] = []
@@ -44,6 +45,7 @@ final class Library {
     init(root: URL, legacy: URL? = nil, prefs: Prefs = Prefs(),
          trash: @escaping (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }) {
         self.prefs = prefs
+        updater = Updater(prefs: prefs)
         self.trash = trash
         folder = root.appending(path: "Projects", directoryHint: .isDirectory)
         list = root.appending(path: "chosen files.json")

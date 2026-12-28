@@ -1,7 +1,19 @@
 import SwiftUI
 
+/// The text size picked in Settings. Shared, so every view that uses it redraws when it changes.
+@Observable
+final class TextScale {
+    static let shared = TextScale()
+    /// Points added to the usual size, and to the height of whatever holds one line of text.
+    var extra: CGFloat = 0
+}
+
 /// The system's own colors and corners, so the app follows light, dark and the Mac's accent color.
 enum Style {
+    static var extra: CGFloat { TextScale.shared.extra }
+
+    static func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size + extra, weight: weight) }
+
     static let radius: CGFloat = 7, group: CGFloat = 10
 
     static let back = dynamic(0xF3F3F5, 0x1C1C1E)
@@ -48,10 +60,30 @@ enum Style {
     static func bar(_ p: Priority) -> Color {
         switch p {
         case .high: Color(nsColor: .systemRed)
-        case .normal: Color(nsColor: .systemBlue)
-        case .low: Color(nsColor: .systemGray)
+        case .normal: Color(nsColor: .systemOrange)
+        case .low: Color(nsColor: .systemGreen)
         }
     }
+
+    /// For words.
+    static func color(_ p: Priority) -> Color {
+        switch p {
+        case .high: high
+        case .normal: dynamic(0xB85200, 0xFFB340)
+        case .low: dynamic(0x1C7340, 0x62D26F)
+        }
+    }
+
+    /// The picked priority. White can't be read on orange, so that one takes black words.
+    static func fill(_ p: Priority) -> Color {
+        switch p {
+        case .high: dynamic(0xD0342C, 0xD0342C)
+        case .normal: dynamic(0xFF9500, 0xFF9F0A)
+        case .low: dynamic(0x1F8246, 0x1F8246)
+        }
+    }
+
+    static func ink(_ p: Priority) -> Color { p == .normal ? .black : .white }
 }
 
 /// Plain text that acts as a link or row.
@@ -61,10 +93,19 @@ struct BareButton: ButtonStyle {
     }
 }
 
+/// The system's push button. It only takes a text size from its own label.
+struct NativeButton: PrimitiveButtonStyle {
+    var primary = false
+    func makeBody(configuration: Configuration) -> some View {
+        let button = Button(role: configuration.role, action: configuration.trigger) { configuration.label.font(Style.font(13)) }
+        if primary { button.buttonStyle(.borderedProminent) } else { button.buttonStyle(.bordered) }
+    }
+}
+
 extension View {
     /// The standard Mac push button.
-    @ViewBuilder func nativeButton(primary: Bool = false) -> some View {
-        if primary { buttonStyle(.borderedProminent).controlSize(.large) } else { buttonStyle(.bordered).controlSize(.large) }
+    func nativeButton(primary: Bool = false) -> some View {
+        buttonStyle(NativeButton(primary: primary)).controlSize(.large)
     }
 
     func box(_ radius: CGFloat = Style.radius, focused: Bool = false) -> some View {
@@ -87,12 +128,12 @@ struct FlatField: View {
     var body: some View {
         TextField(prompt, text: $text, prompt: Text(prompt).foregroundStyle(Style.muted))
             .textFieldStyle(.plain)
-            .font(.system(size: size, weight: weight))
+            .font(Style.font(size, weight))
             .foregroundStyle(Style.text)
             .focused($focused)
             .onSubmit(onSubmit)
             .padding(.horizontal, 8)
-            .frame(height: size + 15)
+            .frame(height: size + 15 + Style.extra)
             .box(focused: focused)
     }
 }
@@ -112,6 +153,8 @@ struct Segments<T: Hashable>: View {
     let label: (T) -> String
     var count: (T) -> Int? = { _ in nil }
     var enabled: (T) -> Bool = { _ in true }
+    var tint: (T) -> Color = { _ in Style.accent }
+    var ink: (T) -> Color = { _ in .white }
     let pick: (T) -> Void
 
     var body: some View {
@@ -121,17 +164,17 @@ struct Segments<T: Hashable>: View {
                 Button { pick(o) } label: {
                     HStack(spacing: 4) {
                         Text(label(o)).fontWeight(on ? .medium : .regular)
-                            .foregroundStyle(on ? Color.white : Style.text)
+                            .foregroundStyle(on ? ink(o) : Style.text)
                         if let n = count(o) {
-                            Text("\(n)").monospacedDigit().foregroundStyle(on ? Color.white : Style.muted)
+                            Text("\(n)").monospacedDigit().foregroundStyle(on ? ink(o) : Style.muted)
                         }
                     }
-                    .font(.system(size: 12))
+                    .font(Style.font(12))
                     .opacity(enabled(o) || on ? 1 : 0.4)
                     .fixedSize()
                     .padding(.horizontal, fill ? 5 : 10)
                     .frame(maxWidth: fill ? .infinity : nil, maxHeight: .infinity)
-                    .background { if on { RoundedRectangle(cornerRadius: Style.radius - 2, style: .continuous).fill(Style.accent) } }
+                    .background { if on { RoundedRectangle(cornerRadius: Style.radius - 2, style: .continuous).fill(tint(o)) } }
                 }
                 .buttonStyle(BareButton())
                 .disabled(!enabled(o))
@@ -139,7 +182,7 @@ struct Segments<T: Hashable>: View {
             }
         }
         .padding(2)
-        .frame(height: 28)
+        .frame(height: 28 + Style.extra)
         .fixedSize(horizontal: !fill, vertical: true)
         .background(Style.track, in: RoundedRectangle(cornerRadius: Style.radius, style: .continuous))
     }

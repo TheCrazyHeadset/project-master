@@ -15,12 +15,12 @@ struct HeaderBar: View {
             TextField("Project name", text: $store.project.name,
                       prompt: Text("Project name").foregroundStyle(Style.muted))
                 .textFieldStyle(.plain)
-                .font(.system(size: 20, weight: .semibold))
+                .font(Style.font(20, .semibold))
                 .foregroundStyle(Style.text)
                 .help("Click to rename")
             if total > 0 {
                 Text("\(done) of \(total) completed")
-                    .font(.system(size: 13).monospacedDigit())
+                    .font(Style.font(13).monospacedDigit())
                     .foregroundStyle(Style.muted)
                     .fixedSize()
                 ZStack(alignment: .leading) {
@@ -89,7 +89,7 @@ struct ListPane: View {
 
     private var sorting: some View {
         HStack(spacing: 8) {
-            Text("Sort").font(.system(size: 12)).foregroundStyle(Style.muted).fixedSize()
+            Text("Sort").font(Style.font(12)).foregroundStyle(Style.muted).fixedSize()
             Segments(options: SortOrder.allCases.filter { $0 != .date || store.project.timed }, selection: store.sort, label: \.rawValue) { store.sort = $0 }
         }
     }
@@ -97,9 +97,9 @@ struct ListPane: View {
     @ViewBuilder private var list: some View {
         if store.project.jobs.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("No jobs yet").font(.system(size: 15, weight: .semibold)).foregroundStyle(Style.text)
+                Text("No jobs yet").font(Style.font(15, .semibold)).foregroundStyle(Style.text)
                 Text("Add your own below, or load a typical motorcycle rebuild with the prerequisites already set. You can change or delete anything in it.")
-                    .font(.system(size: 13)).foregroundStyle(Style.muted)
+                    .font(Style.font(13)).foregroundStyle(Style.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Load motorcycle rebuild") {
                     store.loadStarter()
@@ -110,7 +110,7 @@ struct ListPane: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else if store.visibleJobs.isEmpty {
             Text(store.search.isEmpty ? emptyText : "Nothing matches \u{201C}\(store.search)\u{201D}.")
-                .font(.system(size: 13)).foregroundStyle(Style.muted)
+                .font(Style.font(13)).foregroundStyle(Style.muted)
                 .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
@@ -156,12 +156,12 @@ struct ListPane: View {
             TextField("Add a job", text: $newTitle,
                       prompt: Text("Add a job to \(store.addSection)").foregroundStyle(Style.muted))
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(Style.font(13))
                 .foregroundStyle(Style.text)
                 .focused($addFocused)
                 .onSubmit(add)
                 .padding(.horizontal, 8)
-                .frame(height: 28)
+                .frame(height: 28 + Style.extra)
                 .box(focused: addFocused)
             Button("Add", action: add)
                 .nativeButton()
@@ -191,16 +191,16 @@ struct SectionHeader: View {
         HStack {
             TextField("Section", text: $name)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13, weight: .semibold))
+                .font(Style.font(13, .semibold))
                 .foregroundStyle(Style.text)
                 .focused($focused)
                 .onSubmit { focused = false }
                 .help("Click to rename this section")
-            if shown.count > 1 {
-                HStack(spacing: 0) { arrow(-1); arrow(1) }
+            MoveArrows(name: section, up: can(-1), down: can(1), why: shown.count > 1 ? nil : "This is the only section here") {
+                store.project.shift(section: section, by: $0, among: shown)
             }
             Text("\(jobs.filter(\.done).count)/\(jobs.count)")
-                .font(.system(size: 12).monospacedDigit())
+                .font(Style.font(12).monospacedDigit())
                 .foregroundStyle(Style.muted)
         }
         .padding(.horizontal, 12)
@@ -216,20 +216,39 @@ struct SectionHeader: View {
         }
     }
 
-    private func arrow(_ step: Int) -> some View {
-        let can = store.project.neighbour(ofSection: section, by: step, among: shown) != nil
-        return Button { store.project.shift(section: section, by: step, among: shown) } label: {
+    private func can(_ step: Int) -> Bool { store.project.neighbour(ofSection: section, by: step, among: shown) != nil }
+}
+
+/// Up and down, for a section or a job.
+struct MoveArrows: View {
+    let name: String
+    let up: Bool, down: Bool
+    /// Said in place of the usual tip when nothing can move.
+    var why: String?
+    let move: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            arrow(-1, up)
+            Rule(vertical: true).frame(height: 10)
+            arrow(1, down)
+        }
+        .background(Style.track, in: RoundedRectangle(cornerRadius: Style.radius - 2, style: .continuous))
+        .fixedSize()
+    }
+
+    private func arrow(_ step: Int, _ can: Bool) -> some View {
+        Button { move(step) } label: {
             Image(systemName: step < 0 ? "chevron.up" : "chevron.down")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Style.muted)
-                .opacity(can ? 1 : 0.3)
-                .frame(width: 24, height: 20)
+                .font(Style.font(10, .bold))
+                .foregroundStyle(Style.text)
+                .opacity(can ? 1 : 0.25)
+                .frame(width: 26, height: 17 + Style.extra)
         }
         .buttonStyle(BareButton())
-        .padding(.vertical, -2)
         .disabled(!can)
-        .help(step < 0 ? "Move this section up" : "Move this section down")
-        .accessibilityLabel("Move \(section) \(step < 0 ? "up" : "down")")
+        .help(why ?? (step < 0 ? "Move up" : "Move down"))
+        .accessibilityLabel("Move \(name) \(step < 0 ? "up" : "down")")
     }
 }
 
@@ -248,7 +267,7 @@ struct JobRow: View {
                 HStack(alignment: .top, spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(job.displayTitle)
-                            .font(.system(size: 13 + store.prefs.textSize.extra))
+                            .font(Style.font(13))
                             .strikethrough(status == .done)
                             .foregroundStyle(status == .done ? Style.muted : Style.text)
                         if status == .blocked {
@@ -262,10 +281,16 @@ struct JobRow: View {
                         if !facts.isEmpty { line(facts, Style.muted) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    PriorityTag(priority: job.priority, quiet: status == .done)
+                    if store.selection != job.id { PriorityTag(priority: job.priority, quiet: status == .done) }
                 }
             }
             .buttonStyle(BareButton())
+            if store.selection == job.id {
+                MoveArrows(name: job.displayTitle, up: store.canShift(job.id, by: -1), down: store.canShift(job.id, by: 1), why: store.whyNoMoving) {
+                    store.shift(job.id, by: $0)
+                }
+                PriorityTag(priority: job.priority, quiet: status == .done)
+            }
         }
         .padding(.leading, 12 + CGFloat(min(depth, 6)) * 22)
         .padding(.trailing, 12)
@@ -274,7 +299,7 @@ struct JobRow: View {
     }
 
     private func line(_ s: String, _ color: Color) -> some View {
-        Text(s).font(.system(size: 12 + store.prefs.textSize.extra)).foregroundStyle(color).lineLimit(1)
+        Text(s).font(Style.font(12)).foregroundStyle(color).lineLimit(1)
     }
 
     private var waiting: String {
@@ -304,13 +329,12 @@ struct PriorityTag: View {
     let priority: Priority
     var quiet = false
     var body: some View {
-        let color = priority == .high && !quiet ? Style.high : Style.muted
         Text(priority.label)
-            .font(.system(size: 11, weight: priority == .high && !quiet ? .semibold : .regular))
-            .foregroundStyle(color)
+            .font(Style.font(11, priority == .high && !quiet ? .semibold : .regular))
+            .foregroundStyle(quiet ? Style.muted : Style.color(priority))
             .padding(.horizontal, 7)
-            .frame(height: 17)
-            .background(color.opacity(priority == .high && !quiet ? 0.14 : 0.09), in: Capsule())
+            .frame(height: 17 + Style.extra)
+            .background(quiet ? Style.muted.opacity(0.09) : Style.bar(priority).opacity(0.16), in: Capsule())
             .accessibilityLabel("\(priority.label) priority")
     }
 }
@@ -341,7 +365,7 @@ struct NoticeBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(message).font(.system(size: 13)).foregroundStyle(Style.text)
+            Text(message).font(Style.font(13)).foregroundStyle(Style.text)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 switch notice {

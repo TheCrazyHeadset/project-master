@@ -44,7 +44,7 @@ struct DetailPane: View {
                         Text("Part of").foregroundStyle(Style.muted)
                         Text(parent.displayTitle).foregroundStyle(Style.accent)
                     }
-                    .font(.system(size: 13)).lineLimit(1)
+                    .font(Style.font(13)).lineLimit(1)
                 }
                 .buttonStyle(BareButton())
             }
@@ -58,7 +58,7 @@ struct DetailPane: View {
                 HStack(alignment: .top, spacing: 24) { statusPicker; priorityPicker }
                 VStack(alignment: .leading, spacing: 12) { statusPicker; priorityPicker }
             }
-            Text(statusText).font(.system(size: 13)).foregroundStyle(Style.color(store.project.status(job)))
+            Text(statusText).font(Style.font(13)).foregroundStyle(Style.color(store.project.status(job)))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -75,7 +75,7 @@ struct DetailPane: View {
     private var priorityPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
             heading("Priority")
-            Segments(options: Priority.allCases, selection: job.priority, label: \.label) { p in
+            Segments(options: Priority.allCases, selection: job.priority, label: \.label, tint: Style.fill, ink: Style.ink) { p in
                 store.edit(job.id) { $0.priority = p }
             }
         }
@@ -101,11 +101,11 @@ struct DetailPane: View {
     }
 
     private func heading(_ s: String) -> some View {
-        Text(s).font(.system(size: 13, weight: .semibold)).foregroundStyle(Style.text)
+        Text(s).font(Style.font(13, .semibold)).foregroundStyle(Style.text)
     }
 
     private func hint(_ s: String) -> some View {
-        Text(s).font(.system(size: 13)).foregroundStyle(Style.muted)
+        Text(s).font(Style.font(13)).foregroundStyle(Style.muted)
     }
 
     // MARK: Sub jobs
@@ -123,12 +123,12 @@ struct DetailPane: View {
                     TextField("Add a sub job", text: $subTitle,
                               prompt: Text("Add a sub job").foregroundStyle(Style.muted))
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+                        .font(Style.font(13))
                         .foregroundStyle(Style.text)
                         .focused($subFocused)
                         .onSubmit(addSub)
                         .padding(.horizontal, 8)
-                        .frame(height: 28)
+                        .frame(height: 28 + Style.extra)
                         .box(focused: subFocused)
                     Button("Add", action: addSub)
                         .nativeButton()
@@ -157,7 +157,7 @@ struct DetailPane: View {
                 rows(items) { p in
                     Button("Remove") { store.removal = .prerequisite(p.id, job: job.id) }
                         .buttonStyle(BareButton())
-                        .font(.system(size: 12))
+                        .font(Style.font(12))
                         .foregroundStyle(Style.muted)
                         .accessibilityLabel("Remove prerequisite \(p.displayTitle)")
                 }
@@ -199,17 +199,17 @@ struct DetailPane: View {
                                     Text(o.parent.flatMap { store.project.job($0)?.displayTitle } ?? o.section)
                                         .foregroundStyle(Style.muted)
                                 }
-                                .font(.system(size: 13))
+                                .font(Style.font(13))
                                 .lineLimit(1)
                                 .padding(.horizontal, 10)
-                                .frame(height: 30)
+                                .frame(height: 30 + Style.extra)
                             }
                             .buttonStyle(BareButton())
                             Rule()
                         }
                     }
                 }
-                .frame(height: min(CGFloat(options.count) * 31, 217))
+                .frame(height: min(CGFloat(options.count) * (31 + Style.extra), 217))
                 .box(Style.group)
             }
             hint(job.done ? "Only completed jobs can be added to a completed job."
@@ -245,14 +245,14 @@ struct DetailPane: View {
                             Text(s.label)
                                 .foregroundStyle(Style.color(s))
                         }
-                        .font(.system(size: 13))
+                        .font(Style.font(13))
                     }
                     .buttonStyle(BareButton())
                     .help("Go to this job")
                     trailing(item)
                 }
                 .padding(.horizontal, 10)
-                .frame(height: 32)
+                .frame(height: 32 + Style.extra)
             }
         }
         .box(Style.group)
@@ -293,7 +293,7 @@ struct DetailPane: View {
                         Spacer(minLength: 0)
                         Button("Remove") { store.removal = .part(part.id, job: job.id) }
                             .buttonStyle(BareButton())
-                            .font(.system(size: 12))
+                            .font(Style.font(12))
                             .foregroundStyle(Style.muted)
                             .accessibilityLabel("Remove part \(part.name)")
                     }
@@ -320,9 +320,9 @@ struct DetailPane: View {
                                 Spacer()
                                 if s == job.section { Text("Current").foregroundStyle(Style.muted) }
                             }
-                            .font(.system(size: 13))
+                            .font(Style.font(13))
                             .padding(.horizontal, 10)
-                            .frame(height: 30)
+                            .frame(height: 30 + Style.extra)
                         }
                         .buttonStyle(BareButton())
                     }
@@ -337,7 +337,7 @@ struct DetailPane: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    Text(job.section).font(.system(size: 13)).foregroundStyle(Style.text)
+                    Text(job.section).font(Style.font(13)).foregroundStyle(Style.text)
                     Button("Change") { query = ""; picking = .section }.nativeButton()
                 }
             }
@@ -363,7 +363,7 @@ struct DetailPane: View {
     /// Grows with the text up to notesMax, then scrolls. A hidden copy of the text sets the height.
     private var notesBox: some View {
         Text(job.notes + (job.notes.isEmpty || job.notes.hasSuffix("\n") ? " " : ""))
-            .font(.system(size: 13))
+            .font(Style.font(13))
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 9)
@@ -373,7 +373,7 @@ struct DetailPane: View {
             .frame(height: min(max(notesHeight, Self.notesMin), Self.notesMax), alignment: .top)
             .overlay {
                 TextEditor(text: store.text(job.id, \.notes))
-                    .font(.system(size: 13))
+                    .font(Style.font(13))
                     .foregroundStyle(Style.text)
                     .scrollContentBackground(.hidden)
                     .scrollDisabled(notesHeight <= Self.notesMax)
@@ -387,10 +387,8 @@ struct DetailPane: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            Button("Move up") { store.project.shift(job.id, by: -1, completedLast: store.prefs.completedLast) }
-                .disabled(store.sort != .list || store.project.neighbour(of: job.id, by: -1, completedLast: store.prefs.completedLast) == nil)
-            Button("Move down") { store.project.shift(job.id, by: 1, completedLast: store.prefs.completedLast) }
-                .disabled(store.sort != .list || store.project.neighbour(of: job.id, by: 1, completedLast: store.prefs.completedLast) == nil)
+            Button("Move up") { store.shift(job.id, by: -1) }.disabled(!store.canShift(job.id, by: -1))
+            Button("Move down") { store.shift(job.id, by: 1) }.disabled(!store.canShift(job.id, by: 1))
             Spacer()
             Button(job.parent == nil ? "Delete job" : "Delete sub job") { store.removal = .job(job.id) }
         }

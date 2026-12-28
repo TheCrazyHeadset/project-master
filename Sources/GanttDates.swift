@@ -98,9 +98,9 @@ struct DateBar<Group: View>: View {
                 .help(help(critical))
                 .accessibilityLabel("\(job.displayTitle), \(row.status.label), \(plan.label(job.id))")
             if let drag {
-                Text(preview(span, drag)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Style.text)
+                Text(preview(span, drag)).font(Style.font(11).monospacedDigit()).foregroundStyle(Style.text)
                     .fixedSize()
-                    .padding(.horizontal, 6).frame(height: 18)
+                    .padding(.horizontal, 6).frame(height: 18 + Style.extra)
                     .box(5)
                     .offset(x: x + w + 8, y: rect.minY - 1)
             }
@@ -177,9 +177,9 @@ struct DateHeader: View {
         ZStack(alignment: .topLeading) {
             Style.panel
             ForEach(bands, id: \.start) { b in
-                Text(b.label).font(.system(size: 11, weight: .medium)).foregroundStyle(Style.text).fixedSize()
+                Text(b.label).font(Style.font(11, .medium)).foregroundStyle(Style.text).fixedSize()
                     .padding(.leading, 5)
-                    .frame(height: 20)
+                    .frame(height: 20 + Style.extra)
                     .overlay(alignment: .leading) { if b.start == chart.first || Day(b.start).parts.day == 1 { Rule(vertical: true) } }
                     .offset(x: chart.x(b.start))
             }
@@ -187,12 +187,12 @@ struct DateHeader: View {
                 ForEach((chart.first..<chart.last).filter { step >= 18 || Day($0).weekday == 2 }, id: \.self) { n in
                     let now = n == today && step >= 18
                     Text("\(Day(n).parts.day)")
-                        .font(.system(size: 11, weight: now ? .semibold : .regular).monospacedDigit())
+                        .font(Style.font(11, now ? .semibold : .regular).monospacedDigit())
                         .foregroundStyle(now ? Color.white : Style.muted)
                         .fixedSize()
-                        .frame(width: step >= 18 ? step : 7 * step, height: 18)
-                        .background { if now { Capsule().fill(Style.accent).frame(width: max(18, min(step, 26)), height: 16) } }
-                        .offset(x: chart.x(n), y: 20)
+                        .frame(width: step >= 18 ? step : 7 * step, height: 18 + Style.extra)
+                        .background { if now { Capsule().fill(Style.accent).frame(width: max(18, min(step, 26)), height: 16 + Style.extra) } }
+                        .offset(x: chart.x(n), y: 20 + Style.extra)
                 }
             }
         }
@@ -212,7 +212,7 @@ struct DateHeader: View {
         return starts.enumerated().compactMap { i, n in
             let room = CGFloat((i + 1 < starts.count ? starts[i + 1] : chart.last) - n) * chart.step
             let p = Day(n).parts
-            if room < (yearly ? 34 : 60) { return room >= 32 && !yearly ? (n, Day(n).date.formatted(.dateTime.month(.abbreviated))) : nil }
+            if room < (yearly ? 34 : 60) + 5 * Style.extra { return room >= 32 + 3 * Style.extra && !yearly ? (n, Day(n).date.formatted(.dateTime.month(.abbreviated))) : nil }
             return (n, yearly ? "\(p.year)" : Day(n).date.formatted(.dateTime.month(.abbreviated).year()))
         }
     }

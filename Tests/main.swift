@@ -273,5 +273,11 @@ q.shift(section: "D", by: -1, among: q.sections); q.tidySections()
 check(q.sections == ["A", "B", "D", "C"] && q.jobs == wasJobs, "jobs are untouched and the order holds")
 check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(q)).sections == q.sections, "the order is saved")
 
+// MARK: Version numbers
+
+func newer(_ a: String, _ b: String) -> Bool { Version(a)! > Version(b)! }
+check(newer("v1.10", "1.9") && newer("2", "1.9.9") && newer("1.4.1", "v1.4") && !newer("1.4.0", "1.4") && !newer("1.3", "1.4"), "versions compare by number, not by spelling")
+check(["", "v", "latest", "1.", ".1", "1..2", "1.4-beta", "1.4/../../x", "1.2.3.4.5", "9999999", "-1", "\u{0661}.2", " 1.4"].allSatisfy { Version($0) == nil }, "anything that isn't a version is refused")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

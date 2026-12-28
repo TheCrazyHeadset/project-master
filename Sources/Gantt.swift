@@ -21,8 +21,8 @@ struct GanttChart {
     let lines: [Line]
     let rowOf: [UUID: Int]
 
-    static let rowHeight: CGFloat = 28
-    var headerHeight: CGFloat { plan == nil ? 26 : 40 }
+    static var rowHeight: CGFloat { 28 + Style.extra }
+    var headerHeight: CGFloat { plan == nil ? 26 + Style.extra : 40 + 2 * Style.extra }
     let step: CGFloat
     let nameWidth: CGFloat
     /// Space left clear at each end of a bar, where the arrows run.
@@ -261,7 +261,7 @@ struct GanttNames: View {
             ForEach(chart.lines) { line in
                 switch line {
                 case .section(let name, _):
-                    Text(name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(name).font(Style.font(12, .semibold)).lineLimit(1)
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 case .job(let row, _): job(row)
@@ -279,7 +279,7 @@ struct GanttNames: View {
         HStack(spacing: 6) {
             Color.clear.frame(width: CGFloat(min(row.depth, 6)) * 12, height: 1)
             CheckBox(status: row.status).scaleEffect(0.85)
-            Text(row.job.displayTitle).font(.system(size: 12)).lineLimit(1)
+            Text(row.job.displayTitle).font(Style.font(12)).lineLimit(1)
                 .foregroundStyle(row.status == .done ? .secondary : .primary)
             Spacer(minLength: 0)
         }
@@ -299,7 +299,7 @@ struct GanttHeader: View {
         HStack(spacing: 0) {
             ForEach(chart.first..<chart.last, id: \.self) { i in
                 Text(chart.step >= 48 ? "Step \(i + 1)" : "\(i + 1)")
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                    .font(Style.font(11).monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                     .frame(width: chart.step)
             }
             Spacer(minLength: 0)

@@ -95,7 +95,7 @@ struct MapPane: View {
     private func mark(_ s: String, @ViewBuilder _ shape: () -> some View) -> some View {
         HStack(spacing: 5) {
             shape()
-            Text(s).font(.system(size: 11)).foregroundStyle(Style.muted).lineLimit(1).fixedSize()
+            Text(s).font(Style.font(11)).foregroundStyle(Style.muted).lineLimit(1).fixedSize()
         }
     }
 
@@ -106,7 +106,7 @@ struct MapPane: View {
     private func item(_ color: Color, _ s: String) -> some View {
         HStack(spacing: 5) {
             RoundedRectangle(cornerRadius: 3).fill(color).frame(width: 14, height: 9)
-            Text(s).font(.system(size: 11)).foregroundStyle(Style.muted).lineLimit(1).fixedSize()
+            Text(s).font(Style.font(11)).foregroundStyle(Style.muted).lineLimit(1).fixedSize()
         }
     }
 
@@ -127,7 +127,7 @@ struct MapPane: View {
         let shown = shown
         if shown.isEmpty {
             Text(scope == .job ? "Select a job to see \(dated ? "its dates" : "what it depends on")." : "Every job is completed.")
-                .font(.system(size: 13)).foregroundStyle(Style.muted)
+                .font(Style.font(13)).foregroundStyle(Style.muted)
                 .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
@@ -141,7 +141,7 @@ struct MapPane: View {
                     .id("\(scope) \(dated)")
                     .overlay(alignment: .topLeading) {
                         // Covers the corner where the names and the step numbers meet.
-                        Text("Job").font(.system(size: 11, weight: .medium)).foregroundStyle(Style.muted)
+                        Text("Job").font(Style.font(11, .medium)).foregroundStyle(Style.muted)
                             .padding(.leading, 12)
                             .frame(width: names, height: chart.headerHeight, alignment: .leading)
                             .background(Style.panel)

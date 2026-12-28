@@ -8,7 +8,7 @@ enum BarColor: String, CaseIterable { case status, priority }
 @Observable
 final class Prefs {
     var appearance: Appearance { didSet { save("appearance", appearance.rawValue); apply() } }
-    var textSize: TextSize { didSet { save("textSize", textSize.rawValue) } }
+    var textSize: TextSize { didSet { save("textSize", textSize.rawValue); TextScale.shared.extra = textSize.extra } }
     var homePlace: String { didSet { save("homePlace", homePlace) } }
     var newPriority: Priority { didSet { save("newPriority", newPriority.rawValue) } }
     var inherit: Bool { didSet { save("inherit", inherit) } }
@@ -22,6 +22,11 @@ final class Prefs {
     var showSaved: Bool { didSet { save("showSaved", showSaved) } }
     var listWidth: Double { didSet { save("listWidth", listWidth) } }
     var mapWidth: Double { didSet { save("mapWidth", mapWidth) } }
+    var autoUpdate: Bool { didSet { save("autoUpdate", autoUpdate) } }
+    var lastCheck: Date { didSet { save("lastCheck", lastCheck) } }
+    /// The latest release GitHub had, and one not to mention again.
+    var latestSeen: String { didSet { save("latestSeen", latestSeen) } }
+    var skipped: String { didSet { save("skipped", skipped) } }
     /// The folder last picked for a project file.
     var lastFolder: String { didSet { save("lastFolder", lastFolder) } }
     var sort: SortOrder { didSet { save("sort", sort.rawValue) } }
@@ -51,8 +56,13 @@ final class Prefs {
         showSaved = flag("showSaved", true)
         listWidth = d.object(forKey: "listWidth") as? Double ?? Self.usualList
         mapWidth = d.object(forKey: "mapWidth") as? Double ?? Self.usualMap
+        autoUpdate = flag("autoUpdate", true)
+        lastCheck = d.object(forKey: "lastCheck") as? Date ?? .distantPast
+        latestSeen = d.string(forKey: "latestSeen") ?? ""
+        skipped = d.string(forKey: "skipped") ?? ""
         lastFolder = d.string(forKey: "lastFolder") ?? ""
         sort = pick("sort", .list)
+        TextScale.shared.extra = textSize.extra
     }
 
     private func save(_ key: String, _ value: Any) { store.set(value, forKey: key) }
@@ -67,7 +77,7 @@ final class Prefs {
     }
 
     func reset() {
-        appearance = .system; textSize = .medium
+        appearance = .system; textSize = .medium; autoUpdate = true
         newPriority = .normal; inherit = true; completedLast = true
         barColor = .status; mapCompleted = true; mapArrows = true; stepWidth = 56
         dayWidth = 22; showCritical = true; showSaved = true
@@ -77,6 +87,6 @@ final class Prefs {
 
 extension TextSize {
     var label: String { rawValue.capitalized }
-    /// Points added to the job list's usual size.
+    /// Points added to all the text in the app.
     var extra: CGFloat { switch self { case .small: -1; case .medium: 0; case .large: 2 } }
 }

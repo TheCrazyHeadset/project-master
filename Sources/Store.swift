@@ -310,6 +310,21 @@ final class Store {
         jump(to: record.root.id)
     }
 
+    // MARK: Moving jobs in the list
+
+    /// Jobs only have an order of their own in the full list.
+    var whyNoMoving: String? {
+        sort != .list ? "Set Sort to Order to move jobs" : isOutline ? nil : "Show all jobs to move them"
+    }
+
+    func canShift(_ id: UUID, by step: Int) -> Bool {
+        whyNoMoving == nil && project.neighbour(of: id, by: step, completedLast: prefs.completedLast) != nil
+    }
+
+    func shift(_ id: UUID, by step: Int) {
+        if canShift(id, by: step) { project.shift(id, by: step, completedLast: prefs.completedLast) }
+    }
+
     // MARK: Dates
 
     func savePlan() { project.baseline = Baseline(plan) }

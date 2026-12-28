@@ -9,7 +9,7 @@ struct PlanSummary: View {
         VStack(alignment: .leading, spacing: 2) {
             if let finish = plan.finish {
                 Text(p.jobs.allSatisfy(\.done) ? "Finished \(finish.short(from: plan.today))" : "Finishes \(finish.short(from: plan.today))")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(Style.text)
+                    .font(Style.font(13, .semibold)).foregroundStyle(Style.text)
                 if let target = p.target {
                     if let n = plan.daysPast(target) {
                         line("\(days(n)) past the target", Style.high)
@@ -29,7 +29,7 @@ struct PlanSummary: View {
 
     private func days(_ n: Int) -> String { "\(n) day\(n == 1 ? "" : "s")" }
     private func line(_ s: String, _ color: Color) -> some View {
-        Text(s).font(.system(size: 12)).foregroundStyle(color)
+        Text(s).font(Style.font(12)).foregroundStyle(color)
     }
 }
 
@@ -56,10 +56,10 @@ struct PlanSettings: View {
                     ForEach(runs, id: \.first) { run in
                         HStack {
                             Text(run.first!.short(to: run.last!, from: store.today))
-                                .font(.system(size: 13)).foregroundStyle(Style.text)
+                                .font(Style.font(13)).foregroundStyle(Style.text)
                             Spacer()
                             Button("Remove") { store.removal = .daysOff(run) }
-                                .buttonStyle(BareButton()).font(.system(size: 12)).foregroundStyle(Style.muted)
+                                .buttonStyle(BareButton()).font(Style.font(12)).foregroundStyle(Style.muted)
                         }
                     }
                     ViewThatFits(in: .horizontal) {
@@ -71,7 +71,7 @@ struct PlanSettings: View {
                     title("Saved plan")
                     Text(p.baseline.map { "Saved \($0.saved.short(from: store.today)). Thin gray bars show where each job was then." }
                          ?? "Save the dates as they are now, to see later how far things have moved.")
-                        .font(.system(size: 12)).foregroundStyle(Style.muted)
+                        .font(Style.font(12)).foregroundStyle(Style.muted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         if p.baseline == nil {
@@ -90,7 +90,7 @@ struct PlanSettings: View {
     }
 
     private func title(_ s: String) -> some View {
-        Text(s).font(.system(size: 13, weight: .semibold)).foregroundStyle(Style.text)
+        Text(s).font(Style.font(13, .semibold)).foregroundStyle(Style.text)
     }
 
     /// Weekday numbers in the order this Mac's calendar shows them.
@@ -100,9 +100,9 @@ struct PlanSettings: View {
         let on = store.project.workdays.contains(n), name = Calendar.current.weekdaySymbols[n - 1]
         return Button { store.toggleWorkday(n) } label: {
             Text(Calendar.current.shortWeekdaySymbols[n - 1].prefix(2))
-                .font(.system(size: 12, weight: on ? .medium : .regular))
+                .font(Style.font(12, on ? .medium : .regular))
                 .foregroundStyle(on ? Color.white : Style.muted)
-                .frame(width: 30, height: 24)
+                .frame(width: 30 + 2 * Style.extra, height: 24 + Style.extra)
                 .background(on ? Style.accent : Style.track, in: RoundedRectangle(cornerRadius: Style.radius - 2, style: .continuous))
         }
         .buttonStyle(BareButton())
@@ -119,7 +119,7 @@ struct PlanSettings: View {
     private var pickers: some View {
         HStack(spacing: 6) {
             DayPicker(label: "First day off", day: Binding(get: { from }, set: { from = $0; to = max(to, $0) }))
-            Text("to").font(.system(size: 12)).foregroundStyle(Style.muted).fixedSize()
+            Text("to").font(Style.font(12)).foregroundStyle(Style.muted).fixedSize()
             DayPicker(label: "Last day off", day: $to, from: from)
         }
     }
@@ -148,18 +148,18 @@ struct DateRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(label).font(.system(size: 13)).foregroundStyle(Style.text)
+            Text(label).font(Style.font(13)).foregroundStyle(Style.text)
             Spacer(minLength: 8)
             if let d = day {
                 DayPicker(label: label, day: Binding(get: { d }, set: { day = $0 }))
                 Button("Clear") { day = nil }
-                    .buttonStyle(BareButton()).font(.system(size: 12)).foregroundStyle(Style.muted)
+                    .buttonStyle(BareButton()).font(Style.font(12)).foregroundStyle(Style.muted)
                     .accessibilityLabel("Clear \(label.lowercased())")
             } else {
                 Button("Set date") { day = usual }.nativeButton()
             }
         }
-        .frame(minHeight: 28)
+        .frame(minHeight: 28 + Style.extra)
     }
 }
 
@@ -171,18 +171,18 @@ struct JobSchedule: View {
     var body: some View {
         let isGroup = !store.project.children(of: job.id).isEmpty
         VStack(alignment: .leading, spacing: 8) {
-            Text("Schedule").font(.system(size: 13, weight: .semibold)).foregroundStyle(Style.text)
+            Text("Schedule").font(Style.font(13, .semibold)).foregroundStyle(Style.text)
             VStack(alignment: .leading, spacing: 3) {
-                Text(planned).font(.system(size: 13)).foregroundStyle(Style.text)
+                Text(planned).font(Style.font(13)).foregroundStyle(Style.text)
                 if let n = store.plan.daysLate(job) {
                     Text(job.done ? "Finished \(days(n)) late" : "\(days(n)) past its due date").foregroundStyle(Style.high)
                 }
                 if let s = slack { Text(s).foregroundStyle(Style.muted) }
             }
-            .font(.system(size: 12))
+            .font(Style.font(12))
             VStack(spacing: 0) {
                 if isGroup {
-                    Text("Its dates come from its sub jobs.").font(.system(size: 13)).foregroundStyle(Style.muted)
+                    Text("Its dates come from its sub jobs.").font(Style.font(13)).foregroundStyle(Style.muted)
                         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                         .padding(.horizontal, 10).padding(.vertical, 4)
                 } else {
@@ -202,7 +202,7 @@ struct JobSchedule: View {
                     Rule()
                     row {
                         HStack {
-                            Text("Finished").font(.system(size: 13)).foregroundStyle(Style.text)
+                            Text("Finished").font(Style.font(13)).foregroundStyle(Style.text)
                             Spacer()
                             DayPicker(label: "Finished", day: Binding(get: { Day(at) }, set: { d in store.edit(job.id) { $0.doneAt = d.date } }),
                                       from: min(job.startedAt ?? .earliest, store.today), to: store.today)
@@ -214,7 +214,7 @@ struct JobSchedule: View {
             }
             .box(Style.group)
             Text("Use the wait for things like paint drying. Weekends and days off count toward it.")
-                .font(.system(size: 13)).foregroundStyle(Style.muted)
+                .font(Style.font(13)).foregroundStyle(Style.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -255,19 +255,19 @@ struct NumberRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(label).font(.system(size: 13)).foregroundStyle(Style.text)
+            Text(label).font(Style.font(13)).foregroundStyle(Style.text)
             Spacer(minLength: 8)
             TextField(label, value: $value, format: .number.grouping(.never))
                 .textFieldStyle(.plain).labelsHidden()
-                .font(.system(size: 13).monospacedDigit()).foregroundStyle(Style.text)
+                .font(Style.font(13).monospacedDigit()).foregroundStyle(Style.text)
                 .multilineTextAlignment(.trailing)
                 .focused($focused)
                 .padding(.horizontal, 6)
-                .frame(width: 44, height: 24)
+                .frame(width: 44 + 4 * Style.extra, height: 24 + Style.extra)
                 .box(Style.radius - 2, focused: focused)
             Stepper(label, value: $value, in: 0...Job.maxDays).labelsHidden()
-            Text(unit).font(.system(size: 12)).foregroundStyle(Style.muted).fixedSize()
+            Text(unit).font(Style.font(12)).foregroundStyle(Style.muted).fixedSize()
         }
-        .frame(minHeight: 28)
+        .frame(minHeight: 28 + Style.extra)
     }
 }
