@@ -1,0 +1,368 @@
+import SwiftUI
+
+enum Filter: String, CaseIterable {
+    case all = "All", ready = "Ready", working = "Working", blocked = "Blocked", done = "Completed"
+}
+
+enum Notice: Equatable {
+    case info(String)
+    case deleted(Project.Deleted)
+    case confirmReopen(UUID, Progress, count: Int)
+    /// Dates changed by dragging, with the job as it was.
+    case moved(String, before: Job)
+}
+
+/// Something waiting for a yes before it is deleted.
+enum Removal: Equatable {
+    case job(UUID)
+    case part(UUID, job: UUID)
+    case prerequisite(UUID, job: UUID)
+    case daysOff([Day])
+    case baseline(replace: Bool)
+}
+
+/// What the drawer on the right is showing.
+enum Drawer { case map, timeline }
+
+@Observable
+final class Store {
+    var project: Project { didSet { if project != oldValue { cachedPlan = nil; scheduleSave() } } }
+    var selection: UUID?
+    var filter: Filter = .all
+    var search = ""
+    var notice: Notice?
+    var removal: Removal?
+    let prefs: Prefs
+    var sort: SortOrder {
+        get { prefs.sort }
+        set { prefs.sort = newValue }
+    }
+    var drawer: Drawer?
+    var today = Day.today { didSet { if today != oldValue { cachedPlan = nil } } }
+    @ObservationIgnored private var cachedPlan: Plan?
+    /// The dates as things stand now.
+    var plan: Plan {
+        let p = project, t = today
+        if let c = cachedPlan { return c }
+        let new = Plan(p, today: t)
+        cachedPlan = new
+        return new
+    }
+    /// Bumped to ask the add field to take the keyboard.
+    var focusAdd = 0
+
+    @ObservationIgnored let file: URL
+    @ObservationIgnored private var pending: DispatchWorkItem?
+
+    init(file: URL, project: Project, prefs: Prefs) {
+        self.file = file
+        self.project = project
+        self.prefs = prefs
+    }
+
+    // MARK: Saving
+
+    private func scheduleSave() {
+        pending?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.save() }
+        pending = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+    }
+
+    /// Saves now if anything is waiting. False if it could not.
+    @discardableResult
+    func flush() -> Bool { pending == nil || save() }
+
+    @discardableResult
+    private func save() -> Bool {
+        pending?.cancel()
+        do {
+            try project.write(to: file)
+            pending = nil
+            return true
+        } catch {
+            // Left waiting, so closing or quitting tries again.
+            notice = .info("Could not save: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    // MARK: Lists
+
+    func count(_ f: Filter) -> Int { project.jobs.filter { matches($0, f) }.count }
+
+    private func matches(_ job: Job, _ f: Filter) -> Bool {
+        switch f {
+        case .all: true
+        case .ready: project.status(job) == .ready
+        case .working: project.status(job) == .working
+        case .blocked: project.status(job) == .blocked
+        case .done: job.done
+        }
+    }
+
+    private func found(_ job: Job) -> Bool {
+        search.isEmpty || ([job.title, job.notes, job.place] + job.parts.flatMap { [$0.name, $0.source] })
+            .contains { $0.localizedCaseInsensitiveContains(search) }
+    }
+
+    /// True when the list is the full outline. A filtered list is flat, since parents may be missing.
+    var isOutline: Bool { filter == .all && search.isEmpty }
+
+    func rows(in section: String) -> [Row] {
+        let all = project.outline(section: section, by: sort, completedLast: prefs.completedLast, plan: sort == .date ? plan : nil)
+        if isOutline { return all }
+        let hits = all.map(\.job).filter { matches($0, filter) && found($0) }
+        return project.sorted(hits, by: sort, completedLast: prefs.completedLast, plan: sort == .date ? plan : nil).map { Row(job: $0, depth: 0) }
+    }
+
+    var visibleJobs: [Job] { project.sections.flatMap { rows(in: $0) }.map(\.job) }
+
+    /// Places used so far, for quick picking.
+    func knownPlaces(besides job: Job) -> [String] {
+        var seen: Set<String> = [job.place.lowercased(), ""]
+        return ([prefs.homePlace] + project.jobs.map(\.place))
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { seen.insert($0.lowercased()).inserted }
+    }
+
+    // MARK: Actions
+
+    func select(_ id: UUID?) {
+        selection = id
+        notice = nil
+    }
+
+    /// Selects a job from a link, making sure it is on screen in the list.
+    func jump(to id: UUID) {
+        if !visibleJobs.contains(where: { $0.id == id }) { filter = .all; search = "" }
+        select(id)
+    }
+
+    func step(_ by: Int) {
+        let jobs = visibleJobs
+        guard !jobs.isEmpty else { return }
+        let i = jobs.firstIndex { $0.id == selection }
+        select(jobs[min(max((i ?? (by > 0 ? -1 : jobs.count)) + by, 0), jobs.count - 1)].id)
+    }
+
+    /// The checkbox: completes a job, or reopens a completed one.
+    func toggle(_ id: UUID) {
+        guard let job = project.job(id) else { return }
+        set(id, to: job.done ? .notStarted : .completed)
+    }
+
+    func set(_ id: UUID, to progress: Progress) {
+        guard let job = project.job(id), job.progress != progress else { return }
+        notice = nil
+        if job.done {
+            let n = project.doneDependents(of: id).count
+            if n == 0 { project.reopen(id, as: progress) } else { selection = id; notice = .confirmReopen(id, progress, count: n) }
+            return
+        }
+        if progress == .notStarted { project.reopen(id); return }
+        let blockers = project.blockers(of: job)
+        let open = project.openChildren(of: id)
+        if !blockers.isEmpty {
+            selection = id
+            notice = .info("Finish first: " + names(blockers) + ".")
+        } else if progress == .completed && !open.isEmpty {
+            selection = id
+            notice = .info("Finish its sub jobs first: " + names(open) + ".")
+        } else if progress == .completed {
+            project.complete(id)
+        } else {
+            project.start(id)
+        }
+    }
+
+    private func names(_ jobs: [Job]) -> String {
+        let shown = jobs.prefix(4).map(\.displayTitle).joined(separator: ", ")
+        return jobs.count > 4 ? shown + " and \(jobs.count - 4) more" : shown
+    }
+
+    func add(_ title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        if filter != .all && filter != .ready { filter = .all }
+        search = ""
+        select(project.addJob(title: t, section: addSection, place: prefs.homePlace, priority: prefs.newPriority))
+    }
+
+    func addSubJob(_ title: String, to id: UUID) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        guard let new = project.addSubJob(title: t, to: id), !prefs.inherit else { return }
+        edit(new) { $0.place = self.prefs.homePlace; $0.priority = self.prefs.newPriority }
+    }
+
+    /// New jobs land in the selected job's section.
+    var addSection: String {
+        selection.flatMap { project.job($0)?.section } ?? project.sections.last ?? "General"
+    }
+
+    func delete(_ id: UUID) {
+        let list = visibleJobs
+        let i = list.firstIndex { $0.id == id }
+        guard let record = project.delete(id) else { return }
+        let rest = visibleJobs
+        selection = record.root.parent ?? i.flatMap { rest.isEmpty ? nil : rest[min($0, rest.count - 1)].id }
+        notice = .deleted(record)
+    }
+
+    func confirm(_ r: Removal) {
+        switch r {
+        case .job(let id): delete(id)
+        case .part(let part, let job): edit(job) { $0.parts.removeAll { $0.id == part } }
+        case .prerequisite(let p, let job): project.remove(prereq: p, from: job)
+        case .daysOff(let days): project.daysOff.removeAll { days.contains($0) }
+        case .baseline(let replace): if replace { savePlan() } else { project.baseline = nil }
+        }
+    }
+
+    func question(_ r: Removal) -> (title: String, message: String, button: String) {
+        func title(_ id: UUID) -> String { project.job(id)?.displayTitle ?? "this job" }
+        switch r {
+        case .job(let id):
+            let subs = project.descendants(of: id).count, waiting = project.dependents(of: id).count
+            var out: [String] = []
+            if subs > 0 { out.append("Its \(subs == 1 ? "sub job" : "\(subs) sub jobs") will be deleted too.") }
+            if waiting > 0 { out.append("\(waiting == 1 ? "1 job lists" : "\(waiting) jobs list") it as a prerequisite and will no longer wait for it.") }
+            if out.isEmpty { out.append("Its notes and parts list go with it.") }
+            return ("Delete \u{201C}\(title(id))\u{201D}?", out.joined(separator: " "), "Delete")
+        case .part(let part, let job):
+            let name = project.job(job)?.parts.first { $0.id == part }?.name.trimmingCharacters(in: .whitespaces) ?? ""
+            return (name.isEmpty ? "Remove this part?" : "Remove \u{201C}\(name)\u{201D}?",
+                    "It will be taken off the parts list for \u{201C}\(title(job))\u{201D}. This can\u{2019}t be undone.", "Remove")
+        case .prerequisite(let p, let job):
+            return ("Remove \u{201C}\(title(p))\u{201D} as a prerequisite?",
+                    "\u{201C}\(title(job))\u{201D} will no longer wait for it. The job itself is not deleted.", "Remove")
+        case .daysOff(let d):
+            let name = d.first.map { $0.short(to: d.last!, from: today) } ?? ""
+            return ("Remove \(name) from the days off?", "Jobs can be planned on \(d.count == 1 ? "that day" : "those days") again.", "Remove")
+        case .baseline(let replace):
+            let old = project.baseline?.saved.short(from: today) ?? ""
+            return replace ? ("Replace the saved plan?", "The dates saved \(old) will be replaced with today\u{2019}s. This can\u{2019}t be undone.", "Replace")
+                : ("Delete the saved plan?", "The dates saved \(old) will be deleted. Your jobs don\u{2019}t change. This can\u{2019}t be undone.", "Delete")
+        }
+    }
+
+    func undoDelete(_ record: Project.Deleted) {
+        project.restore(record)
+        jump(to: record.root.id)
+    }
+
+    // MARK: Dates
+
+    func savePlan() { project.baseline = Baseline(plan) }
+
+    func toggle(_ d: Drawer) { drawer = drawer == d ? nil : d }
+
+    /// At least one day a week has to be a working day.
+    func toggleWorkday(_ n: Int) {
+        let new = project.workdays.symmetricDifference([n])
+        if !new.isEmpty { project.workdays = new }
+    }
+
+    func addDaysOff(_ from: Day, _ to: Day) {
+        // A year at a time is plenty, and keeps a mistyped year from filling the file.
+        let last = min(to, from.advanced(by: 365))
+        guard from <= last else { return }
+        project.daysOff = Set(project.daysOff).union(from...last).sorted()
+    }
+
+    func canMove(_ job: Job) -> Bool { job.progress == .notStarted && project.children(of: job.id).isEmpty }
+    func canResize(_ job: Job) -> Bool { !job.done && job.days > 0 && project.children(of: job.id).isEmpty }
+
+    /// Holds a job until this day, or lets it start as soon as it can if that is no earlier.
+    func move(_ id: UUID, to day: Day) {
+        guard let job = project.job(id), canMove(job) else { return }
+        var free = project
+        free.jobs[free.index(id)!].startAfter = nil
+        let soonest = Plan(free, today: today).spans[id]!.start
+        change(job) { $0.startAfter = day <= soonest ? nil : day }
+        if day < soonest, notice == nil {
+            notice = .info("\u{201C}\(job.displayTitle)\u{201D} can\u{2019}t start before \(soonest.short(from: today)).")
+        }
+    }
+
+    /// Changes the estimate so the job ends by this morning.
+    func resize(_ id: UUID, end: Day) {
+        guard let job = project.job(id), canResize(job), let s = plan.spans[id] else { return }
+        change(job) { $0.days = min(max(plan.calendar.count(s.start, end), 1), Job.maxDays) }
+    }
+
+    private func change(_ job: Job, _ edits: (inout Job) -> Void) {
+        select(job.id)
+        edit(job.id, edits)
+        if project.job(job.id) != job {
+            notice = .moved("\u{201C}\(job.displayTitle)\u{201D} is now \(plan.label(job.id)).", before: job)
+        }
+    }
+
+    func undoMove(_ before: Job) {
+        edit(before.id) { $0.startAfter = before.startAfter; $0.days = before.days }
+        notice = nil
+    }
+
+    func loadStarter() {
+        Starter.fill(&project)
+        for i in project.jobs.indices where project.jobs[i].place == Job.homePlace { project.jobs[i].place = prefs.homePlace }
+        select(project.jobs.first?.id)
+    }
+
+    func isHome(_ place: String) -> Bool {
+        place.trimmingCharacters(in: .whitespaces).lowercased() == prefs.homePlace.lowercased()
+    }
+
+    // MARK: Editing
+
+    func edit(_ id: UUID, _ change: (inout Job) -> Void) {
+        guard let i = project.index(id) else { return }
+        var job = project.jobs[i]
+        change(&job)
+        if job != project.jobs[i] { project.jobs[i] = job }
+    }
+
+    func text(_ id: UUID, _ path: WritableKeyPath<Job, String>) -> Binding<String> {
+        Binding(get: { self.project.job(id)?[keyPath: path] ?? "" },
+                set: { new in self.edit(id) { $0[keyPath: path] = new } })
+    }
+
+    func partText(_ id: UUID, _ part: UUID, _ path: WritableKeyPath<Part, String>) -> Binding<String> {
+        Binding(get: { self.project.job(id)?.parts.first { $0.id == part }?[keyPath: path] ?? "" },
+                set: { new in self.editPart(id, part) { $0[keyPath: path] = new } })
+    }
+
+    func editPart(_ id: UUID, _ part: UUID, _ change: (inout Part) -> Void) {
+        edit(id) { job in
+            if let i = job.parts.firstIndex(where: { $0.id == part }) { change(&job.parts[i]) }
+        }
+    }
+}
+
+extension Job {
+    var displayTitle: String { title.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled job" : title }
+}
+
+extension Progress {
+    var label: String {
+        switch self { case .notStarted: "Not started"; case .working: "Working"; case .completed: "Completed" }
+    }
+}
+
+extension Priority {
+    var label: String { switch self { case .high: "High"; case .normal: "Normal"; case .low: "Low" } }
+}
+
+extension PartStatus {
+    var label: String {
+        switch self { case .notOrdered: "Not ordered"; case .ordered: "Ordered / in transit"; case .arrived: "Arrived" }
+    }
+}
+
+extension Status {
+    var label: String {
+        switch self { case .ready: "Not started"; case .working: "Working"; case .blocked: "Blocked"; case .done: "Completed" }
+    }
+}

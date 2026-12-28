@@ -1,0 +1,38 @@
+# Project Master
+
+A small Mac app for projects whose jobs depend on each other. It runs entirely on your Mac: no account, no network access, nothing else to install.
+
+![A project with its timeline open](docs/timeline.png)
+
+## What it does
+
+- **Projects:** a home screen with a card for each project.
+- **Jobs:** sub jobs to any depth, priority, status, notes, where the work is being done, and a parts list with sources and order status.
+- **Prerequisites:** a job stays blocked until everything it needs is completed.
+- **Map:** the order jobs can be done in, step by step.
+- **Timeline:** real dates worked out from estimates and prerequisites.
+  - Drag a bar to move a job, or its right edge to change the estimate.
+  - Working days, days off, due dates, milestones and waiting time, such as paint drying.
+  - The critical path, and how far every other job can slip.
+  - A target finish date, and a saved plan to compare against.
+
+## Install
+
+Needs macOS 14 or later, on Apple silicon or Intel.
+
+1. Download `Project Master.dmg` from [Releases](../../releases) and drag the app into Applications.
+2. The app is not notarized by Apple, so macOS blocks it the first time. Open **System Settings > Privacy & Security** and click **Open Anyway**.
+
+## Your data
+
+Each project is one JSON file in `~/Library/Application Support/Project Master/Projects`. Deleting a project moves its file to the Trash.
+
+## Build
+
+Needs Xcode 26 or later, for the app icon.
+
+```sh
+./build.sh 1.0
+```
+
+This runs the tests and writes `Project Master.dmg`.

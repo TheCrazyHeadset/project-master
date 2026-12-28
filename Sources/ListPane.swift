@@ -1,0 +1,360 @@
+import SwiftUI
+
+struct HeaderBar: View {
+    @Bindable var store: Store
+    let goHome: () -> Void
+
+    var body: some View {
+        let total = store.project.jobs.count
+        let done = store.count(.done)
+        HStack(spacing: 20) {
+            Button(action: goHome) { Image(systemName: "house") }
+                .nativeButton()
+                .help("All projects")
+                .accessibilityLabel("All projects")
+            TextField("Project name", text: $store.project.name,
+                      prompt: Text("Project name").foregroundStyle(Style.muted))
+                .textFieldStyle(.plain)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Style.text)
+                .help("Click to rename")
+            if total > 0 {
+                Text("\(done) of \(total) completed")
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundStyle(Style.muted)
+                    .fixedSize()
+                ZStack(alignment: .leading) {
+                    Style.line
+                    Style.complete.frame(width: 160 * CGFloat(done) / CGFloat(total))
+                }
+                .frame(width: 160, height: 6)
+                .clipShape(Capsule())
+                .accessibilityHidden(true)
+                HStack(spacing: 8) {
+                    Button(store.drawer == .map ? "Hide map" : "Show map") { store.toggle(.map) }
+                        .help("Show or hide the dependency map")
+                    Button(store.drawer == .timeline ? "Hide timeline" : "Show timeline") { store.toggle(.timeline) }
+                        .help("Show or hide the timeline")
+                }
+                .nativeButton()
+                .fixedSize()
+            } else {
+                Spacer(minLength: 0)
+            }
+            SettingsLink { Image(systemName: "gearshape") }
+                .nativeButton()
+                .help("Settings")
+                .accessibilityLabel("Settings")
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 52)
+        .background(Style.panel)
+    }
+}
+
+struct ListPane: View {
+    @Bindable var store: Store
+    @State private var newTitle = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var addFocused: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if !store.project.jobs.isEmpty {
+                VStack(spacing: 8) {
+                    // Narrow lists drop the counts, then put the sort under the search.
+                    ViewThatFits(in: .horizontal) { filters(counts: true); filters(counts: false) }
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { search.frame(minWidth: 100, idealWidth: 100, maxWidth: .infinity); sorting }
+                        VStack(alignment: .leading, spacing: 8) { search; sorting }
+                    }
+                }
+                .padding(12)
+                Rule()
+            }
+            list
+            if let notice = store.notice {
+                Rule()
+                NoticeBar(store: store, notice: notice)
+            }
+            Rule()
+            addBar
+        }
+        .background(Style.back)
+    }
+
+    private func filters(counts: Bool) -> some View {
+        Segments(options: Filter.allCases, selection: store.filter, fill: true, label: \.rawValue,
+                 count: { counts ? store.count($0) : nil }) { store.filter = $0 }
+    }
+
+    private var search: some View { FlatField(prompt: "Search", text: $store.search) }
+
+    private var sorting: some View {
+        HStack(spacing: 8) {
+            Text("Sort").font(.system(size: 12)).foregroundStyle(Style.muted).fixedSize()
+            Segments(options: SortOrder.allCases, selection: store.sort, label: \.rawValue) { store.sort = $0 }
+        }
+    }
+
+    @ViewBuilder private var list: some View {
+        if store.project.jobs.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("No jobs yet").font(.system(size: 15, weight: .semibold)).foregroundStyle(Style.text)
+                Text("Add your own below, or load a typical motorcycle rebuild with the prerequisites already set. You can change or delete anything in it.")
+                    .font(.system(size: 13)).foregroundStyle(Style.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Load motorcycle rebuild") {
+                    store.loadStarter()
+                }
+                .nativeButton(primary: true)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else if store.visibleJobs.isEmpty {
+            Text(store.search.isEmpty ? emptyText : "Nothing matches \u{201C}\(store.search)\u{201D}.")
+                .font(.system(size: 13)).foregroundStyle(Style.muted)
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(store.project.sections, id: \.self) { section in
+                            let rows = store.rows(in: section)
+                            if !rows.isEmpty {
+                                SectionHeader(store: store, section: section)
+                                ForEach(rows) { row in
+                                    VStack(spacing: 0) {
+                                        JobRow(store: store, job: row.job, depth: row.depth)
+                                        Rule()
+                                    }
+                                    .id(row.id)
+                                }
+                            }
+                        }
+                    }
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: store.visibleJobs.map(\.id))
+                }
+                .onChange(of: store.selection) { _, id in
+                    if let id { proxy.scrollTo(id) }
+                }
+            }
+        }
+    }
+
+    private var emptyText: String {
+        switch store.filter {
+        case .ready: "Nothing is ready to start."
+        case .blocked: "Nothing is blocked."
+        case .working: "Nothing is being worked on."
+        case .done: "Nothing is completed yet."
+        case .all: ""
+        }
+    }
+
+    private var addBar: some View {
+        HStack(spacing: 8) {
+            TextField("Add a job", text: $newTitle,
+                      prompt: Text("Add a job to \(store.addSection)").foregroundStyle(Style.muted))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(Style.text)
+                .focused($addFocused)
+                .onSubmit(add)
+                .padding(.horizontal, 8)
+                .frame(height: 28)
+                .box(focused: addFocused)
+            Button("Add", action: add)
+                .nativeButton()
+                .disabled(newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding(12)
+        .onChange(of: store.focusAdd) { addFocused = true }
+    }
+
+    private func add() {
+        store.add(newTitle)
+        newTitle = ""
+        addFocused = true
+    }
+}
+
+struct SectionHeader: View {
+    let store: Store
+    let section: String
+    @State private var name = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let jobs = store.project.jobs.filter { $0.section == section }
+        HStack {
+            TextField("Section", text: $name)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Style.text)
+                .focused($focused)
+                .onSubmit { focused = false }
+                .help("Click to rename this section")
+            Text("\(jobs.filter(\.done).count)/\(jobs.count)")
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(Style.muted)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
+        .overlay(alignment: .bottom) { Rule() }
+        .onAppear { name = section }
+        .onChange(of: focused) { _, now in
+            guard !now else { return }
+            let new = name
+            name = section
+            store.project.rename(section: section, to: new)
+        }
+    }
+}
+
+struct JobRow: View {
+    let store: Store
+    let job: Job
+    let depth: Int
+
+    var body: some View {
+        let status = store.project.status(job)
+        HStack(alignment: .top, spacing: 10) {
+            Button { store.toggle(job.id) } label: { CheckBox(status: status) }
+                .buttonStyle(BareButton())
+                .accessibilityLabel(status == .done ? "Reopen \(job.displayTitle)" : "Complete \(job.displayTitle)")
+            Button { store.select(job.id) } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(job.displayTitle)
+                            .font(.system(size: 13 + store.prefs.textSize.extra))
+                            .strikethrough(status == .done)
+                            .foregroundStyle(status == .done ? Style.muted : Style.text)
+                        if status == .blocked {
+                            line(waiting, Style.color(.blocked))
+                        } else if status == .working {
+                            line("Working", Style.accent)
+                        }
+                        if let late = store.plan.daysLate(job), !job.done {
+                            line("Due \(job.due!.short(from: store.today)), running \(late) day\(late == 1 ? "" : "s") late", Style.high)
+                        }
+                        if !facts.isEmpty { line(facts, Style.muted) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    PriorityTag(priority: job.priority, quiet: status == .done)
+                }
+            }
+            .buttonStyle(BareButton())
+        }
+        .padding(.leading, 12 + CGFloat(min(depth, 6)) * 22)
+        .padding(.trailing, 12)
+        .padding(.vertical, 8)
+        .background(store.selection == job.id ? Style.selected : Style.panel)
+    }
+
+    private func line(_ s: String, _ color: Color) -> some View {
+        Text(s).font(.system(size: 12 + store.prefs.textSize.extra)).foregroundStyle(color).lineLimit(1)
+    }
+
+    private var waiting: String {
+        let b = store.project.blockers(of: job)
+        guard let first = b.first else { return "" }
+        return "Waiting on \(first.displayTitle)" + (b.count > 1 ? " and \(b.count - 1) more" : "")
+    }
+
+    /// Only what is out of the ordinary: where it sits, sub jobs, another shop, parts.
+    private var facts: String {
+        var out: [String] = []
+        if store.sort == .date { out.append(store.plan.label(job.id)) }
+        if let due = job.due, !job.done, store.plan.daysLate(job) == nil { out.append("Due \(due.short(from: store.today))") }
+        if !store.isOutline, let p = job.parent.flatMap({ store.project.job($0) }) { out.append("Part of \(p.displayTitle)") }
+        let subs = store.project.children(of: job.id)
+        if !subs.isEmpty { out.append("\(subs.filter(\.done).count) of \(subs.count) sub jobs") }
+        let place = job.place.trimmingCharacters(in: .whitespaces)
+        if !place.isEmpty && !store.isHome(place) { out.append("At \(place)") }
+        if !job.parts.isEmpty {
+            out.append("\(job.parts.filter { $0.status == .arrived }.count) of \(job.parts.count) parts arrived")
+        }
+        return out.joined(separator: ", ")
+    }
+}
+
+struct PriorityTag: View {
+    let priority: Priority
+    var quiet = false
+    var body: some View {
+        let color = priority == .high && !quiet ? Style.high : Style.muted
+        Text(priority.label)
+            .font(.system(size: 11, weight: priority == .high && !quiet ? .semibold : .regular))
+            .foregroundStyle(color)
+            .padding(.horizontal, 7)
+            .frame(height: 17)
+            .background(color.opacity(priority == .high && !quiet ? 0.14 : 0.09), in: Capsule())
+            .accessibilityLabel("\(priority.label) priority")
+    }
+}
+
+struct CheckBox: View {
+    let status: Status
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        ZStack {
+            shape.fill(status == .done ? Style.complete : status == .working ? Style.accent
+                : status == .blocked ? Style.track : Style.panel)
+            if status == .ready { shape.strokeBorder(Style.edge) }
+            if status == .done {
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+            } else if status == .blocked {
+                Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(Style.muted)
+            } else if status == .working {
+                Image(systemName: "minus").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+            }
+        }
+        .frame(width: 17, height: 17)
+    }
+}
+
+struct NoticeBar: View {
+    let store: Store
+    let notice: Notice
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message).font(.system(size: 13)).foregroundStyle(Style.text)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                switch notice {
+                case .info:
+                    Button("OK") { store.notice = nil }
+                case .deleted(let record):
+                    Button("Undo") { store.undoDelete(record) }
+                    Button("Dismiss") { store.notice = nil }
+                case .moved(_, let before):
+                    Button("Undo") { store.undoMove(before) }
+                    Button("OK") { store.notice = nil }
+                case .confirmReopen(let id, let progress, let n):
+                    Button("Reopen all \(n + 1)") { store.project.reopen(id, as: progress); store.notice = nil }
+                    Button("Cancel") { store.notice = nil }
+                }
+            }
+            .nativeButton()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Style.panel)
+    }
+
+    private var message: String {
+        switch notice {
+        case .info(let s), .moved(let s, _): s
+        case .deleted(let r):
+            "Deleted \u{201C}\(r.root.displayTitle)\u{201D}"
+                + (r.items.count == 1 ? "." : " and its \(r.items.count - 1) sub job\(r.items.count == 2 ? "" : "s").")
+        case .confirmReopen(_, _, let n):
+            n == 1 ? "1 completed job relies on this one, so it will be reopened too."
+                : "\(n) completed jobs rely on this one, so they will be reopened too."
+        }
+    }
+}

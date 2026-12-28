@@ -1,0 +1,260 @@
+import Foundation
+
+var failures = 0
+func check(_ ok: Bool, _ what: String) {
+    print((ok ? "ok    " : "FAIL  ") + what)
+    if !ok { failures += 1 }
+}
+/// The rules every project must meet, whatever has been done to it.
+func sound(_ p: Project) -> Bool {
+    p.jobs.allSatisfy { j in
+        (!j.done || (p.prerequisites(of: j).allSatisfy(\.done) && p.openChildren(of: j.id).isEmpty))
+            && !p.allDependents(of: j.id).contains(j.id) && !p.allRequirements(of: j.id).contains(j.id)
+            && j.prereqs.allSatisfy { p.job($0) != nil } && Set(j.prereqs).count == j.prereqs.count
+            && p.sections.contains(j.section)
+            && (j.parent == nil || p.job(j.parent!)?.section == j.section)
+    } && p.sections.flatMap { p.outline(section: $0, by: .priority) }.count == p.jobs.count
+}
+/// Nothing starts before what it needs has ended, and a job with sub jobs covers them exactly.
+func timed(_ p: Project) -> Bool {
+    let s = Schedule(p)
+    return s.spans.count == p.jobs.count && p.jobs.allSatisfy { j in
+        let me = s.spans[j.id]!, kids = p.children(of: j.id).map { s.spans[$0.id]! }
+        let needs = (p.prerequisites(of: j) + p.inheritedPrerequisites(of: j)).map { s.spans[$0.id]!.end }
+        return me.start >= (needs.max() ?? 0) && me.end > me.start
+            && (kids.isEmpty ? me.start == (needs.max() ?? 0) && me.end == me.start + 1
+                : me.start == kids.map(\.start).min()! && me.end == kids.map(\.end).max()!)
+    }
+}
+
+// Prerequisites
+var p = Project()
+let a = p.addJob(title: "A", section: "One")
+let b = p.addJob(title: "B", section: "One")
+let c = p.addJob(title: "C", section: "Two")
+check(p.add(prereq: a, to: b) && p.add(prereq: b, to: c), "B needs A, C needs B")
+check(!p.add(prereq: a, to: b) && !p.add(prereq: a, to: a) && !p.add(prereq: c, to: a), "duplicate, self and loop refused")
+check(p.status(p.job(a)!) == .ready && p.status(p.job(b)!) == .blocked, "ready and blocked")
+check(!p.complete(b) && !p.start(b), "blocked job cannot be started or completed")
+check(p.start(a) && p.status(p.job(a)!) == .working, "start a job")
+check(p.complete(a) && p.complete(b) && p.complete(c), "complete in order")
+let d = p.addJob(title: "D", section: "Two")
+check(!p.add(prereq: d, to: c), "unfinished prerequisite refused on a completed job")
+p.reopen(a, as: .working)
+check(p.job(a)!.progress == .working && p.job(b)!.progress == .notStarted && p.job(c)!.doneAt == nil, "reopening A reopens B and C")
+
+// Sub jobs
+var s = Project()
+let brakes = s.addJob(title: "Brakes", section: "Chassis")
+let wheels = s.addJob(title: "Wheels", section: "Chassis")
+let front = s.addSubJob(title: "Front brake", to: brakes)!
+let lever = s.addSubJob(title: "Brake lever", to: front)!
+let pin = s.addSubJob(title: "Pivot pin", to: lever)!
+check(s.outline(section: "Chassis", by: .list).map(\.depth) == [0, 1, 2, 3, 0], "sub job of a sub job of a sub job")
+s.add(prereq: wheels, to: brakes)
+check(s.status(s.job(pin)!) == .blocked, "sub jobs wait on the parent's prerequisites")
+check(!s.canAdd(prereq: pin, to: wheels), "loop through a sub job refused")
+check(!s.canAdd(prereq: brakes, to: lever) && !s.canAdd(prereq: lever, to: brakes), "own parent or sub job refused as prerequisite")
+s.complete(wheels)
+check(!s.complete(brakes) && !s.complete(front), "parent cannot complete before its sub jobs")
+check(s.start(pin) && s.job(brakes)!.progress == .working && s.job(front)!.progress == .working, "starting a sub job starts its parents")
+check(s.complete(pin) && s.complete(lever) && s.complete(front) && s.complete(brakes), "complete from the bottom up")
+check(s.addSubJob(title: "x", to: brakes) == nil, "completed job takes no new sub jobs")
+s.reopen(pin)
+check(s.job(brakes)!.progress == .working && s.job(pin)!.progress == .notStarted && sound(s), "reopening a sub job reopens its parents")
+s.move(brakes, toSection: "Brakes")
+check(s.job(pin)!.section == "Brakes" && sound(s), "sub jobs follow the parent to a new section")
+let whole = s
+let cut = s.delete(brakes)!
+check(cut.items.count == 4 && s.jobs.count == 1, "deleting a job deletes its sub jobs")
+s.restore(cut)
+check(s.jobs.count == whole.jobs.count && s.job(lever) == whole.job(lever) && s.job(brakes) == whole.job(brakes), "undo brings them all back")
+
+// Sorting
+var o = Project()
+let ids = (0..<5).map { o.addJob(title: "\($0)", section: "S") }
+o.jobs[0].priority = .low; o.jobs[3].priority = .high; o.jobs[4].priority = .high
+o.add(prereq: ids[0], to: ids[1])
+o.start(ids[2]); o.complete(ids[4])
+func titles(_ by: SortOrder) -> String { o.outline(section: "S", by: by).map(\.job.title).joined() }
+check(titles(.list) == "01234" , "completed job at the bottom, list order")
+o.reopen(ids[4]); o.complete(ids[0])
+check(titles(.list) == "12340", "completing the first job moves it to the bottom")
+check(titles(.priority) == "34120", "sort by priority")
+check(o.outline(section: "S", by: .list, completedLast: false).map(\.job.title).joined() == "01234", "completed jobs stay put when that setting is off")
+o.reopen(ids[0])
+check(titles(.status) == "20341", "sort by status: working, ready, blocked")
+check(o.neighbour(of: ids[0], by: -1) == nil && o.neighbour(of: ids[0], by: 1) == 1, "move up and down limits")
+
+// Version 1.0 file
+let old = """
+{"name":"Old bike","sections":["Engine"],"jobs":[
+{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"Strip","section":"Engine","notes":"n","done":true,"doneAt":788000000,"prereqs":[]},
+{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FE","title":"Build","section":"Engine","notes":"","done":false,"prereqs":["6F9619FF-8B86-D011-B42D-00C04FC964FF"]}]}
+"""
+let up = try JSONDecoder().decode(Project.self, from: Data(old.utf8))
+check(up.jobs[0].done && up.jobs[0].doneAt != nil && up.jobs[0].notes == "n" && up.jobs[1].prereqs.count == 1
+    && up.jobs[1].priority == .normal && up.jobs[1].place == "My shop" && sound(up), "version 1.0 file opens with nothing lost")
+let v11 = #"{"name":"B","sections":["E"],"jobs":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"T","section":"E","priority":3,"progress":"working","place":"Bobs","parts":[],"prereqs":[]}]}"#
+let up11 = try JSONDecoder().decode(Project.self, from: Data(v11.utf8))
+check(up11.jobs[0].priority == .low && up11.jobs[0].progress == .working && up11.jobs[0].place == "Bobs", "version 1.1 priorities 1, 2, 3 become High, Normal, Low")
+var full = whole
+full.jobs[0].parts = [Part(name: "Lever", source: "eBay", status: .ordered)]
+full.jobs[0].place = "Bobs Hardware"
+check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(full)) == full, "save and load round trip")
+
+// Starter list and its map
+var st = Project()
+Starter.fill(&st)
+let keys = Starter.plan.flatMap { $0.rows.map(\.key) }
+check(Set(keys).count == keys.count && sound(st), "starter list is valid (\(st.jobs.count) jobs)")
+check(timed(st), "starter schedule: \(Schedule(st).steps) steps, nothing starts early")
+var steps = 0
+while let next = st.jobs.first(where: { st.canComplete($0) }) { st.complete(next.id); steps += 1 }
+check(steps == st.jobs.count, "starter list can be finished start to end")
+
+// Random edits
+var okRules = true, okMaps = true, okFinish = true, edits = 0
+for _ in 0..<50 {
+    var r = Project()
+    var bin: [Project.Deleted] = []
+    for i in 0..<9 { _ = r.addJob(title: "\(i)", section: "\(i % 3)") }
+    for _ in 0..<160 {
+        guard let x = r.jobs.randomElement()?.id, let y = r.jobs.randomElement()?.id else { break }
+        switch Int.random(in: 0..<11) {
+        case 0...2: r.add(prereq: x, to: y)
+        case 3, 4: r.complete(x)
+        case 5: r.start(x)
+        case 6: r.reopen(x, as: Bool.random() ? .working : .notStarted)
+        case 7, 8: if r.jobs.count < 18 { _ = r.addSubJob(title: "s", to: x) }
+        case 9: if r.jobs.count > 5, let g = r.delete(x) { bin.append(g) }
+        default: if let g = bin.popLast() { r.restore(g) }
+        }
+        edits += 1
+        if !sound(r) { okRules = false }
+    }
+    if !timed(r) { okMaps = false }
+    while let next = r.jobs.first(where: { r.canComplete($0) }) { r.complete(next.id) }
+    if !r.jobs.allSatisfy(\.done) { okFinish = false }
+}
+check(okRules, "\(edits) random edits never break the rules")
+check(okFinish, "every random project can still be finished")
+check(okMaps, "every random schedule is right")
+
+// MARK: Dates and the timeline
+
+let utc = { () -> Calendar in var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }()
+check((0..<84000).allSatisfy { n in
+    let d = Day(n), c = utc.dateComponents([.year, .month, .day, .weekday], from: Date(timeIntervalSince1970: Double(n) * 86400))
+    return d.parts == (c.year!, c.month!, c.day!) && d.weekday == c.weekday! && Day(year: c.year!, month: c.month!, day: c.day!) == d
+}, "every date from 1970 to 2199 matches the system calendar")
+check(Day(iso: "2027-02-29") == nil && Day(iso: "2028-02-29")?.iso == "2028-02-29" && Day(iso: "9999-01-01") == nil && Day(iso: "x") == nil, "impossible dates are refused")
+check((0..<800).allSatisfy { Day(Day($0 + 20000).date) == Day($0 + 20000) }, "dates survive the date picker, clock changes included")
+
+let mon = Day(year: 2027, month: 1, day: 4)   // a Monday
+func plan(_ p: Project) -> Plan { Plan(p, today: mon) }
+var w = Project()
+w.workdays = Set(2...6)
+func addW(_ t: String, _ days: Int, after: [UUID] = [], parent: UUID? = nil) -> UUID {
+    var j = Job(title: t, section: "S", parent: parent, prereqs: after); j.days = days
+    w.jobs.append(j); w.tidySections(); return j.id
+}
+let strip = addW("Strip", 3), paint = addW("Paint", 2, after: [strip]), wire = addW("Wire", 1), fit = addW("Fit", 1, after: [paint, wire]), ride = addW("Ride", 0, after: [fit])
+func span(_ id: UUID, _ p: Project) -> String { let s = plan(p).spans[id]!; return "\(s.start.iso) \(s.last.iso)" }
+check(span(strip, w) == "2027-01-04 2027-01-06" && span(paint, w) == "2027-01-07 2027-01-08", "jobs follow their prerequisites")
+check(span(fit, w) == "2027-01-11 2027-01-11", "work skips the weekend")
+check(span(ride, w) == "2027-01-12 2027-01-11" && plan(w).spans[ride]!.isMilestone, "a milestone falls on the day the work before it ends")
+check(plan(w).slack[strip] == 0 && plan(w).slack[wire] == 4 && plan(w).isCritical(fit) && !plan(w).isCritical(wire), "critical path and slack")
+var v = w; v.jobs[1].wait = 3
+check(span(fit, v) == "2027-01-12 2027-01-12", "drying time holds up what comes next, weekends count")
+v = w; v.daysOff = [Day(year: 2027, month: 1, day: 5)]
+check(span(strip, v) == "2027-01-04 2027-01-07", "days off are skipped")
+v = w; v.jobs[2].startAfter = Day(year: 2027, month: 1, day: 13)
+check(span(wire, v) == "2027-01-13 2027-01-13" && span(fit, v) == "2027-01-14 2027-01-14", "an earliest start date is kept")
+v = w; v.start = Day(year: 2027, month: 2, day: 1); check(span(strip, v).hasPrefix("2027-02-01"), "nothing starts before the project does")
+v = w; v.jobs[3].due = Day(year: 2027, month: 1, day: 8); v.target = Day(year: 2027, month: 1, day: 9)
+check(plan(v).daysLate(v.jobs[3]) == 3 && plan(v).daysPast(v.target) == 2 && plan(w).daysLate(w.jobs[3]) == nil, "late jobs and a missed target are counted")
+v = w; v.start(strip, on: Day(year: 2026, month: 12, day: 28))
+check(span(strip, v) == "2026-12-28 2027-01-04" && span(paint, v).hasPrefix("2027-01-05"), "work past its estimate runs to today and pushes the rest")
+v.complete(strip, on: mon.date)
+check(span(strip, v) == "2026-12-28 2027-01-04" && span(paint, v).hasPrefix("2027-01-04"), "finished work stays put and frees up the same day")
+v.reopen(strip); check(v.jobs[0].startedAt == nil && v.jobs[0].doneAt == nil, "reopening clears the actual dates")
+v = w; v.baseline = Baseline(plan(w)); v.jobs[0].days = 5
+check(plan(v).spans[fit]!.last > v.baseline!.item(fit)!.last && plan(w).spans[fit]!.last == v.baseline!.item(fit)!.last, "a baseline keeps the old dates")
+v.start = mon; v.target = mon; v.daysOff = [mon]; v.jobs[0].due = mon; v.jobs[0].startAfter = mon; v.jobs[0].startedAt = mon
+check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(v)) == v, "everything about dates is saved")
+check(up11.jobs[0].days == 1 && up11.workdays.count == 7 && up11.start == nil, "files from before the timeline open")
+let silly = #"{"name":"B","sections":["E"],"jobs":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"T","section":"E","days":99999999,"wait":-5}],"workdays":[0,9]}"#
+let tame = try JSONDecoder().decode(Project.self, from: Data(silly.utf8))
+check(tame.jobs[0].days == Job.maxDays && tame.jobs[0].wait == 0 && Plan(tame, today: mon).finish != nil, "silly numbers in a file are reined in")
+
+/// Slack has to mean what it says: use it all and the finish holds, one more day and it moves.
+var okPlan = true, okSlack = true
+for _ in 0..<150 {
+    var r = Project()
+    r.workdays = Set((1...7).filter { _ in Int.random(in: 0..<4) > 0 })
+    r.daysOff = (0..<Int.random(in: 0...4)).map { _ in mon.advanced(by: Int.random(in: 0...20)) }
+    for i in 0..<12 {
+        let parent = i > 3 && Int.random(in: 0..<4) == 0 ? r.jobs.filter { $0.prereqs.isEmpty }.randomElement()?.id : nil
+        var j = Job(title: "\(i)", section: "S", parent: parent); j.days = Int.random(in: 0...5); j.wait = Int.random(in: 0..<4) == 0 ? 2 : 0
+        if Int.random(in: 0..<6) == 0 { j.startAfter = mon.advanced(by: Int.random(in: 0...15)) }
+        r.jobs.append(j)
+        for _ in 0..<2 { if let p = r.jobs.randomElement() { r.add(prereq: p.id, to: j.id) } }
+    }
+    r.tidySections()
+    for j in r.jobs.shuffled().prefix(3) { if Bool.random() { r.complete(j.id, on: mon.date) } else { r.start(j.id, on: mon) } }
+    let pl = plan(r), cal = pl.calendar
+    for j in r.jobs where j.progress == .notStarted && r.children(of: j.id).isEmpty {
+        let s = pl.spans[j.id]!
+        for p in r.prerequisites(of: j) + r.inheritedPrerequisites(of: j) where !p.done { if s.start < pl.spans[p.id]!.end.advanced(by: p.wait) { okPlan = false } }
+        if s.start < mon || (j.days > 0 && (!cal.works(s.start) || cal.count(s.start, s.end) != j.days)) { okPlan = false }
+        func stretched(_ by: Int) -> Day { var q = r; q.jobs[q.index(j.id)!].days += by; return plan(q).spans.values.map(\.end).max()! }
+        let close = pl.spans.values.map(\.end).max()!, n = pl.slack[j.id]!
+        if j.days > 0 && (stretched(n) != close || stretched(n + 1) <= close) { okSlack = false }
+    }
+}
+check(okPlan, "150 random plans: nothing starts early, estimates add up")
+check(okSlack, "150 random plans: slack is exact")
+
+// MARK: Damaged files
+
+func opens(_ jobs: String) -> Project? {
+    try? JSONDecoder().decode(Project.self, from: Data(#"{"name":"D","sections":["E"],"jobs":[\#(jobs)]}"#.utf8))
+}
+func raw(_ n: Int, _ more: String = "") -> String { #"{"id":"00000000-0000-0000-0000-00000000000\#(n)","title":"J","section":"E"\#(more)}"# }
+func to(_ n: Int) -> String { #""00000000-0000-0000-0000-00000000000\#(n)""# }
+check(opens(raw(1) + "," + raw(1)) == nil, "two jobs with one ID are refused")
+check(opens(raw(1, #","parent":\#(to(2))"#) + "," + raw(2, #","parent":\#(to(1))"#)) == nil, "jobs inside each other are refused")
+let loose = opens(raw(1, #","parent":\#(to(9)),"prereqs":[\#(to(8))]"#))
+check(loose?.jobs[0].parent == nil && loose?.jobs[0].prereqs == [], "links to missing jobs are dropped")
+
+/// Whatever a file says, it is either refused or safe to show.
+var survived = 0
+for _ in 0..<1500 {
+    let n = Int.random(in: 1...7)
+    let list = (1...n).map { i -> String in
+        func any() -> String { to(Int.random(in: 1...n)) }
+        var more = #","prereqs":[\#((0..<Int.random(in: 0...3)).map { _ in any() }.joined(separator: ","))]"#
+        if Int.random(in: 0..<3) == 0 { more += #","parent":\#(any())"# }
+        if Bool.random() { more += #","days":\#(Int.random(in: -5...2000)),"wait":\#(Int.random(in: -5...2000))"# }
+        if Bool.random() { more += #","progress":"\#(["notStarted", "working", "completed"].randomElement()!)""# }
+        for k in ["startAfter", "due", "startedAt"] where Int.random(in: 0..<4) == 0 { more += #","\#(k)":"\#(["1970-01-01", "2199-12-31", "2027-01-20"].randomElement()!)""# }
+        return raw(i, more)
+    }
+    guard let p = opens(list.joined(separator: ",")) else { continue }
+    survived += 1
+    _ = plan(p); _ = Schedule(p); _ = Baseline(plan(p))
+    for j in p.jobs { _ = p.status(j); _ = p.allRequirements(of: j.id); _ = p.allDependents(of: j.id); _ = p.validPrerequisites(for: j.id) }
+    for s in p.sections { _ = p.outline(section: s, by: .date, plan: plan(p)) }
+}
+check(survived > 200, "\(survived) scrambled files opened without a crash or a hang")
+let bytes = Array(try JSONEncoder().encode(v))
+for _ in 0..<3000 {
+    var b = bytes
+    for _ in 0..<Int.random(in: 1...4) { b[Int.random(in: 0..<b.count)] = UInt8.random(in: 32...126) }
+    if let p = try? JSONDecoder().decode(Project.self, from: Data(b)) { _ = plan(p); _ = Schedule(p) }
+}
+check(true, "3000 files with random damage")
+
+print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
+exit(failures == 0 ? 0 : 1)
