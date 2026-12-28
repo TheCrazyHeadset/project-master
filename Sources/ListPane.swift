@@ -117,10 +117,11 @@ struct ListPane: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
+                        let shown = store.visibleSections
                         ForEach(store.project.sections, id: \.self) { section in
                             let rows = store.rows(in: section)
                             if !rows.isEmpty {
-                                SectionHeader(store: store, section: section)
+                                SectionHeader(store: store, section: section, shown: shown)
                                 ForEach(rows) { row in
                                     VStack(spacing: 0) {
                                         JobRow(store: store, job: row.job, depth: row.depth)
@@ -180,6 +181,8 @@ struct ListPane: View {
 struct SectionHeader: View {
     let store: Store
     let section: String
+    /// Every section in the list right now, in order.
+    let shown: [String]
     @State private var name = ""
     @FocusState private var focused: Bool
 
@@ -193,6 +196,9 @@ struct SectionHeader: View {
                 .focused($focused)
                 .onSubmit { focused = false }
                 .help("Click to rename this section")
+            if shown.count > 1 {
+                HStack(spacing: 0) { arrow(-1); arrow(1) }
+            }
             Text("\(jobs.filter(\.done).count)/\(jobs.count)")
                 .font(.system(size: 12).monospacedDigit())
                 .foregroundStyle(Style.muted)
@@ -208,6 +214,22 @@ struct SectionHeader: View {
             name = section
             store.project.rename(section: section, to: new)
         }
+    }
+
+    private func arrow(_ step: Int) -> some View {
+        let can = store.project.neighbour(ofSection: section, by: step, among: shown) != nil
+        return Button { store.project.shift(section: section, by: step, among: shown) } label: {
+            Image(systemName: step < 0 ? "chevron.up" : "chevron.down")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Style.muted)
+                .opacity(can ? 1 : 0.3)
+                .frame(width: 24, height: 20)
+        }
+        .buttonStyle(BareButton())
+        .padding(.vertical, -2)
+        .disabled(!can)
+        .help(step < 0 ? "Move this section up" : "Move this section down")
+        .accessibilityLabel("Move \(section) \(step < 0 ? "up" : "down")")
     }
 }
 

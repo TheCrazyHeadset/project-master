@@ -440,6 +440,19 @@ struct Project: Codable, Equatable {
         jobs.swapAt(i, j)
     }
 
+    /// The section that this one would trade places with, going up (-1) or down (1) through those on show.
+    func neighbour(ofSection s: String, by step: Int, among shown: [String]) -> String? {
+        guard let i = shown.firstIndex(of: s), shown.indices.contains(i + step) else { return nil }
+        return shown[i + step]
+    }
+
+    /// Moves a section, jobs and all, past the next one on show. Sections a filter is hiding keep their order.
+    mutating func shift(section s: String, by step: Int, among shown: [String]) {
+        guard let other = neighbour(ofSection: s, by: step, among: shown), let i = sections.firstIndex(of: s) else { return }
+        sections.remove(at: i)
+        sections.insert(s, at: sections.firstIndex(of: other)! + (step > 0 ? 1 : 0))
+    }
+
     /// Drops empty sections and lists any new ones at the end.
     mutating func tidySections() {
         let used = Set(jobs.map(\.section))

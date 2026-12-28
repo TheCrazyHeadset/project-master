@@ -259,5 +259,19 @@ for _ in 0..<3000 {
 }
 check(true, "3000 files with random damage")
 
+// MARK: Moving sections
+
+var q = Project()
+for s in ["A", "B", "C", "D"] { q.jobs.append(Job(title: s + "1", section: s)); q.jobs.append(Job(title: s + "2", section: s)) }
+q.tidySections()
+let wasJobs = q.jobs
+func shifted(_ s: String, _ by: Int, _ shown: [String]? = nil) -> String { var r = q; r.shift(section: s, by: by, among: shown ?? r.sections); return r.sections.joined() }
+check(shifted("C", -1) == "ACBD" && shifted("B", 1) == "ACBD", "sections move up and down one place")
+check(shifted("A", -1) == "ABCD" && shifted("D", 1) == "ABCD" && shifted("X", 1) == "ABCD", "not past either end")
+check(shifted("D", -1, ["A", "D"]) == "DABC" && shifted("A", 1, ["A", "C"]) == "BCAD", "moves past the next section on show when a filter hides some")
+q.shift(section: "D", by: -1, among: q.sections); q.tidySections()
+check(q.sections == ["A", "B", "D", "C"] && q.jobs == wasJobs, "jobs are untouched and the order holds")
+check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(q)).sections == q.sections, "the order is saved")
+
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

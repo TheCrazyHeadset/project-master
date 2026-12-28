@@ -173,6 +173,7 @@ final class Store {
         return project.sorted(hits, by: sort, completedLast: prefs.completedLast, plan: sort == .date ? plan : nil).map { Row(job: $0, depth: 0) }
     }
 
+    var visibleSections: [String] { project.sections.filter { !rows(in: $0).isEmpty } }
     var visibleJobs: [Job] { project.sections.flatMap { rows(in: $0) }.map(\.job) }
 
     /// Places used so far, for quick picking.
