@@ -40,7 +40,7 @@ To move a file later, use the ••• menu on its card, or Settings > Project.
 Needs Xcode 26 or later, for the app icon.
 
 ```sh
-./build.sh 1.5.1
+./build.sh 1.2.1
 ```
 
 This runs the tests and writes `Project Master.dmg`.
