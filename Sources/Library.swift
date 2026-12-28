@@ -33,6 +33,8 @@ final class Library {
     private(set) var entries: [Entry] = []
     private(set) var current: Store?
     var problem: String?
+    /// The setup screen for a new project is up.
+    var settingUp = false
     let prefs: Prefs
     let updater: Updater
     @ObservationIgnored let folder: URL
@@ -210,20 +212,19 @@ final class Library {
 
     // MARK: Managing
 
-    func create(_ name: String, at place: URL? = nil) {
+    func create(_ name: String, at place: URL? = nil) { create(Setup(name: name), at: place) }
+
+    func create(_ setup: Setup, at place: URL? = nil) {
         if let place, entries.contains(where: { same($0.file, place) }) {
             problem = "Another of your projects is already kept in that file. Choose a different name or place."
             return
         }
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        var p = Project()
-        if !n.isEmpty { p.name = n }
-        let file = place ?? newFile()
+        let p = setup.project(homePlace: prefs.homePlace), file = place ?? newFile()
         attempt {
             try p.write(to: file)
             remember(file)
             refresh()
-            show(file)
+            if show(file) { settingUp = false; current?.select(p.jobs.first?.id) }
         }
     }
 

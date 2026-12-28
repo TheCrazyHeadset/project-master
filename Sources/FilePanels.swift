@@ -9,10 +9,12 @@ extension UTType {
 extension Library {
     static let fileExtension = "projectmaster"
 
-    func askNew() {
-        savePanel(title: "New Project", name: "New project", button: "Create",
-                  message: "Name the project and choose where to keep its file.") { url in
-            self.create(url.deletingPathExtension().lastPathComponent, at: url)
+    /// The last step of the setup screen, which stays up if this is cancelled.
+    func askWhere(_ setup: Setup) {
+        let name = setup.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        savePanel(title: "New Project", name: name.replacingOccurrences(of: "/", with: "-"), button: "Create",
+                  message: "Choose where to keep this project\u{2019}s file.") { url in
+            self.create(setup, at: url)
         }
     }
 

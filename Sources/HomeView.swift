@@ -12,10 +12,24 @@ struct RootView: View {
                 HomeView(library: library)
             }
         }
-        .alert("Something went wrong", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
+        .modifier(ProblemAlert(library: library, inSetup: false))
+        .sheet(isPresented: $library.settingUp) {
+            NewProjectView(cancel: { library.settingUp = false }, create: { library.askWhere($0) })
+                .modifier(ProblemAlert(library: library, inSetup: true))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in library.checkDisk() }
+    }
+}
+
+/// On whichever of the two is in front, so it is never stuck behind the setup screen.
+struct ProblemAlert: ViewModifier {
+    @Bindable var library: Library
+    let inSetup: Bool
+
+    func body(content: Content) -> some View {
+        content.alert("Something went wrong", isPresented: Binding(get: { library.problem != nil && library.settingUp == inSetup }, set: { if !$0 { library.problem = nil } })) {
             Button("OK") {}
         } message: { Text(library.problem ?? "") }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in library.checkDisk() }
     }
 }
 
@@ -36,7 +50,7 @@ struct HomeView: View {
                     Button("Open file") { library.askOpen() }
                         .nativeButton()
                         .help("Open a project file from anywhere, such as one from another computer")
-                    Button("New project") { library.askNew() }
+                    Button("New project") { library.settingUp = true }
                         .nativeButton(primary: true)
                 }
                 SettingsLink { Image(systemName: "gearshape") }

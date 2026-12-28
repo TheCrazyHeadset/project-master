@@ -37,7 +37,7 @@ struct ProjectMasterApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Job") { store?.focusAdd += 1 }.keyboardShortcut("n").disabled(store == nil)
-                Button("New Project\u{2026}") { library.goHome { library.askNew() } }
+                Button("New Project\u{2026}") { library.goHome { library.settingUp = true } }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Open Project File\u{2026}") { library.goHome { library.askOpen() } }.keyboardShortcut("o")
                 Divider()
