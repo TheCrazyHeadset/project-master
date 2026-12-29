@@ -39,6 +39,16 @@ struct Job: Identifiable, Codable, Equatable {
 
     var done: Bool { progress == .completed }
 
+    /// Where the parts stand, such as "Part ordered" or "3 parts: 1 arrived, 2 ordered".
+    var partsLine: String {
+        func count(_ s: PartStatus) -> Int { parts.filter { $0.status == s }.count }
+        let stands = [(count(.arrived), "arrived"), (count(.ordered), "ordered"), (count(.notOrdered), "not ordered")].filter { $0.0 > 0 }
+        guard let only = stands.first else { return "" }
+        if parts.count == 1 { return "Part \(only.1)" }
+        if stands.count == 1 { return "\(parts.count) parts \(only.1)" }
+        return "\(parts.count) parts: " + stands.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+    }
+
     init(id: UUID = UUID(), title: String, section: String, parent: UUID? = nil,
          place: String = Job.homePlace, prereqs: [UUID] = []) {
         self.id = id

@@ -289,6 +289,37 @@ let odd = #"{"name":"B","sections":["E","E","F"],"jobs":[{"id":"6F9619FF-8B86-D0
 check(try JSONDecoder().decode(Project.self, from: Data(odd.utf8)).sections == ["E", "F", "G"], "repeated and missing sections in a file are put right")
 e.place = "Home"; check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(e)).place == "Home", "a project's own place is saved")
 
+// MARK: Where the parts stand
+
+func parts(_ s: PartStatus...) -> String { var j = Job(title: "J", section: "A"); j.parts = s.map { var p = Part(); p.status = $0; return p }; return j.partsLine }
+check(parts(.notOrdered) == "Part not ordered" && parts(.ordered) == "Part ordered" && parts(.arrived) == "Part arrived" && parts() == "", "one part says where it is")
+check(parts(.ordered, .ordered) == "2 parts ordered" && parts(.arrived, .arrived, .arrived) == "3 parts arrived", "so do several at the same point")
+check(parts(.notOrdered, .arrived, .ordered, .ordered) == "4 parts: 1 arrived, 2 ordered, 1 not ordered", "a mix is counted")
+
+// MARK: The same project changed in two places
+
+var base = Project()
+let ja = base.addJob(title: "A", section: "One"), jb = base.addJob(title: "B", section: "One"), jc = base.addJob(title: "C", section: "Two")
+func both(_ mine: (inout Project) -> Void, _ theirs: (inout Project) -> Void) -> Project? {
+    var m = base, t = base; mine(&m); theirs(&t); return m.merged(with: t, from: base)
+}
+func title(_ id: UUID, _ s: String) -> (inout Project) -> Void { { $0.jobs[$0.index(id)!].title = s } }
+check(both({ _ in }, { _ in }) == base, "nothing changed, nothing to do")
+check(both(title(ja, "X"), { _ in })?.jobs.map(\.title) == ["X", "B", "C"] && both({ _ in }, title(ja, "X"))?.jobs.map(\.title) == ["X", "B", "C"], "one side's change is kept, whichever side")
+check(both(title(ja, "X"), title(jb, "Y"))?.jobs.map(\.title) == ["X", "Y", "C"], "changes to different jobs are both kept")
+check(both(title(ja, "X"), title(ja, "X"))?.jobs.map(\.title) == ["X", "B", "C"], "the same change twice is no clash")
+check(both(title(ja, "X"), title(ja, "Y")) == nil && both({ $0.name = "P" }, { $0.name = "Q" }) == nil, "different changes to the same thing are for a person to settle")
+check(both({ $0.name = "P" }, { $0.place = "Home"; $0.timed = true }).map { $0.name == "P" && $0.place == "Home" && $0.timed } == true, "project settings are kept from both")
+check(both({ _ = $0.addJob(title: "N", section: "New") }, { _ = $0.addJob(title: "M", section: "Two") }).map { Set($0.jobs.map(\.title)) == ["A", "B", "C", "N", "M"] && $0.sections == ["One", "Two", "New"] } == true, "jobs added on both sides are all there")
+check(both({ _ = $0.delete(ja) }, title(jb, "Y"))?.jobs.map(\.title) == ["Y", "C"], "a deleted job stays deleted")
+check(both({ _ = $0.delete(ja) }, title(ja, "Y")) == nil && both(title(ja, "Y"), { _ = $0.delete(ja) }) == nil, "unless the other side changed it")
+check(both({ _ = $0.addSubJob(title: "S", to: ja) }, { _ = $0.delete(ja) }) == nil, "or added a sub job to it")
+check(both({ _ = $0.delete(ja) }, { $0.add(prereq: ja, to: jc) }).map { $0.jobs.allSatisfy { $0.prereqs.isEmpty } } == true, "no links to jobs that are gone")
+check(both({ $0.add(prereq: ja, to: jb) }, { $0.add(prereq: jb, to: ja) }) == nil, "two halves of a circle are caught")
+check(both({ $0.jobs.swapAt(0, 1) }, title(jc, "Z"))?.jobs.map(\.title) == ["B", "A", "Z"] && both(title(jc, "Z"), { $0.jobs.swapAt(0, 1) })?.jobs.map(\.title) == ["B", "A", "Z"], "a new order is kept")
+check(both({ $0.jobs.swapAt(0, 1) }, { $0.jobs.swapAt(1, 2) }) == nil, "two new orders are for a person to settle")
+check(both({ _ = $0.addSubJob(title: "S", to: ja) }, { $0.move(ja, toSection: "Two") }).map { m in m.jobs.first { $0.title == "S" }?.section == "Two" } == true, "a new sub job follows its job to another section")
+
 // MARK: Version numbers
 
 func newer(_ a: String, _ b: String) -> Bool { Version(a)! > Version(b)! }

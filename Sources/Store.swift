@@ -63,6 +63,8 @@ final class Store {
     private(set) var file: URL
     /// What the file held when it was last read or written here, to notice changes made elsewhere.
     @ObservationIgnored private var onDisk: Data?
+    /// The project as it was at that moment, to tell what has changed here since.
+    @ObservationIgnored private var synced: Project
     @ObservationIgnored private var loading = false
     @ObservationIgnored var saveElsewhere: () -> Void = {}
     @ObservationIgnored private var pending: DispatchWorkItem?
@@ -71,6 +73,7 @@ final class Store {
         self.file = file
         self.onDisk = onDisk
         self.project = project
+        synced = project
         self.prefs = prefs
     }
 
@@ -85,16 +88,23 @@ final class Store {
 
     /// Saves now if anything is waiting. False if it could not.
     @discardableResult
-    func flush() -> Bool { pending == nil || save() }
+    func flush() -> Bool {
+        commitHome()
+        return pending == nil || save()
+    }
 
     @discardableResult
     private func save() -> Bool {
         pending?.cancel()
-        if isConflicted { notice = .conflict; return false }
+        guard catchUp() else { notice = .conflict; return false }
         do {
             onDisk = try project.write(to: file)
+            synced = project
             pending = nil
-            if case .saveFailed = notice { notice = nil }
+            switch notice {
+            case .saveFailed, .conflict: notice = nil
+            default: break
+            }
             return true
         } catch {
             // Left waiting, so closing or quitting tries again.
@@ -112,10 +122,28 @@ final class Store {
         return now != onDisk
     }
 
-    /// Shows a newer version of the file if there is one, or asks if there are changes here as well.
+    /// Adds changes made to the file elsewhere to the ones made here. False if both changed the same thing.
+    private func catchUp() -> Bool {
+        guard isConflicted else { return true }
+        guard let data = try? Data(contentsOf: file), let theirs = try? JSONDecoder().decode(Project.self, from: data),
+              let both = project.merged(with: theirs, from: synced) else { return false }
+        show(both, onDisk: data, theirs)
+        return true
+    }
+
+    private func show(_ new: Project, onDisk data: Data, _ theirs: Project) {
+        loading = true
+        project = new
+        loading = false
+        onDisk = data
+        synced = theirs
+        if let s = selection, project.job(s) == nil { selection = nil }
+    }
+
+    /// Shows a newer version of the file if there is one, along with any changes here not saved yet.
     func checkDisk() {
         guard isConflicted else { return }
-        if pending == nil { useFile() } else { notice = .conflict }
+        if pending == nil { useFile() } else { save() }
     }
 
     func useFile() {
@@ -126,11 +154,7 @@ final class Store {
         }
         pending?.cancel()
         pending = nil
-        loading = true
-        project = new
-        loading = false
-        onDisk = data
-        if let s = selection, project.job(s) == nil { selection = nil }
+        show(new, onDisk: data, new)
         notice = nil
     }
 
@@ -144,6 +168,7 @@ final class Store {
         pending?.cancel()
         pending = nil
         onDisk = try Data(contentsOf: new)
+        synced = project
         file = new
         notice = nil
     }
@@ -399,6 +424,15 @@ final class Store {
 
     /// Where most of this project's work is done.
     var home: String { project.place ?? prefs.homePlace }
+
+    /// The usual place as it is being typed in Settings. It is kept here so closing the project can't leave it behind.
+    var typedHome: String?
+
+    func commitHome() {
+        guard let s = typedHome else { return }
+        typedHome = nil
+        setHome(s)
+    }
 
     /// Changes it, on every job done there. Blank goes back to the shop named in Settings.
     func setHome(_ new: String) {

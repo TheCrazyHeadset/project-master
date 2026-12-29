@@ -284,7 +284,10 @@ extension Project {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(self)
-        try data.write(to: file, options: .atomic)
+        do { try data.write(to: file, options: .atomic) } catch {
+            // Now and then the file is written in full and the error comes after.
+            guard (try? Data(contentsOf: file)) == data else { throw error }
+        }
         return data
     }
 

@@ -64,18 +64,11 @@ struct ProjectSettings: View {
 /// The open project's usual place of work.
 struct PlaceField: View {
     let store: Store
-    @State private var place = ""
 
     var body: some View {
-        TextField("Work is usually done at", text: $place)
-            .onSubmit(save)
-            .onAppear { place = store.home }
-            .onDisappear(perform: save)
-    }
-
-    private func save() {
-        store.setHome(place)
-        place = store.home
+        TextField("Work is usually done at", text: Binding(get: { store.typedHome ?? store.home }, set: { store.typedHome = $0 }))
+            .onSubmit(store.commitHome)
+            .onDisappear(perform: store.commitHome)
     }
 }
 

@@ -373,7 +373,7 @@ struct JobRow: View {
         let place = job.place.trimmingCharacters(in: .whitespaces)
         if !place.isEmpty && !store.isHome(place) { out.append("At \(place)") }
         if !job.parts.isEmpty {
-            out.append("\(job.parts.filter { $0.status == .arrived }.count) of \(job.parts.count) parts arrived")
+            out.append(job.partsLine)
         }
         return out.joined(separator: ", ")
     }
