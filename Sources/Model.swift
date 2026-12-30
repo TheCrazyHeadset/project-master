@@ -31,6 +31,8 @@ struct Job: Identifiable, Codable, Equatable {
     var days = 1
     /// Days to leave after it before anything that needs it can start, such as paint drying.
     var wait = 0
+    /// Can start on the day its prerequisites finish, not the working day after.
+    var sameDay = false
     var startAfter: Day?
     var due: Day?
     var startedAt: Day?
@@ -76,6 +78,7 @@ struct Job: Identifiable, Codable, Equatable {
         prereqs = try c.decodeIfPresent([UUID].self, forKey: .prereqs) ?? []
         days = min(max(try c.decodeIfPresent(Int.self, forKey: .days) ?? 1, 0), Self.maxDays)
         wait = min(max(try c.decodeIfPresent(Int.self, forKey: .wait) ?? 0, 0), Self.maxDays)
+        sameDay = try c.decodeIfPresent(Bool.self, forKey: .sameDay) ?? false
         startAfter = try c.decodeIfPresent(Day.self, forKey: .startAfter)
         due = try c.decodeIfPresent(Day.self, forKey: .due)
         startedAt = try c.decodeIfPresent(Day.self, forKey: .startedAt)

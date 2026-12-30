@@ -3,7 +3,7 @@ import Foundation
 /// When each job happens, worked out from estimates, prerequisites and what has actually been done.
 /// - Finished work stays where it happened, and work in progress runs from the day it started.
 /// - Anything not started begins as soon as it can: not before today, the project's start, its own earliest
-///   date, or the end of what it waits for.
+///   date, or the end of what it waits for. That is the next morning, or the same day for a job that allows it.
 /// - A job with sub jobs runs from the first of them to the last.
 struct Plan {
     /// From the morning of `start` up to the morning of `end`. The two are the same for a milestone.
@@ -50,6 +50,12 @@ struct Plan {
             Span(start: s.map(\.start).min()!, end: s.map(\.end).max()!, last: s.map(\.last).max()!)
         }
 
+        /// Whether a job can start on the day this prerequisite finishes. `through` is the job that lists it: this one, or one it
+        /// is part of. A wait afterwards still counts in full, and a milestone is already reached that evening.
+        func shares(_ job: Job, _ need: Job, through: Job) -> Bool {
+            (job.sameDay || through.sameDay) && need.wait == 0 && job.days > 0
+        }
+
         func single(_ job: Job) -> Span {
             if job.done {
                 let last = job.doneAt.map { Day($0) } ?? today
@@ -58,11 +64,13 @@ struct Plan {
             }
             let family = chain(job)
             var ready = Day.earliest
-            for p in Set(family.flatMap(\.prereqs)) {
-                guard let need = byID[p] else { continue }
-                let s = span(p)
-                // Something finished this morning frees up the rest of the day.
-                ready = max(ready, need.done && need.wait == 0 ? s.last : s.end.advanced(by: need.wait))
+            for f in family {
+                for p in f.prereqs {
+                    guard let need = byID[p] else { continue }
+                    let s = span(p)
+                    // Something finished this morning frees up the rest of the day.
+                    ready = max(ready, (need.done && need.wait == 0) || shares(job, need, through: f) ? s.last : s.end.advanced(by: need.wait))
+                }
             }
             if job.progress == .working {
                 let start = job.startedAt ?? max(ready, today)
@@ -72,10 +80,10 @@ struct Plan {
                 let real = max(end, today.advanced(by: 1))
                 return Span(start: min(start, real.advanced(by: -1)), end: real, last: real.advanced(by: -1))
             }
-            let start = max(ready, today, project.start ?? today, family.compactMap(\.startAfter).max() ?? today)
+            let hold = max(today, project.start ?? today, family.compactMap(\.startAfter).max() ?? today), start = max(ready, hold)
             if job.days == 0 {
                 // Reached the moment the work before it ends, which is the evening before.
-                return Span(start: start, end: start, last: start == ready && start > today ? start.advanced(by: -1) : start)
+                return Span(start: start, end: start, last: max(ready.advanced(by: -1), hold))
             }
             let first = cal.next(start), end = cal.end(from: first, days: job.days)
             return Span(start: first, end: end, last: end.advanced(by: -1))
@@ -86,7 +94,7 @@ struct Plan {
 
         // Backwards from the finish, to see how late each job could end.
         guard let close = done.values.map(\.end).max() else { return }
-        let dependents = project.jobs.reduce(into: [UUID: [UUID]]()) { d, j in for p in j.prereqs { d[p, default: []].append(j.id) } }
+        let dependents = project.jobs.reduce(into: [UUID: [Job]]()) { d, j in for p in j.prereqs { d[p, default: []].append(j) } }
         var late: [UUID: Day] = [:], busy: Set<UUID> = []
         func leaves(_ id: UUID, _ depth: Int = 0) -> [UUID] {
             guard depth <= byID.count, let k = kids[id] else { return [id] }
@@ -95,17 +103,27 @@ struct Plan {
         func latestEnd(_ job: Job) -> Day {
             if let d = late[job.id] { return d }
             guard busy.insert(job.id).inserted else { return close }
-            var out = close
-            for c in chain(job) {
-                for t in Set((dependents[c.id] ?? []).flatMap { leaves($0) }) {
-                    guard let next = byID[t], next.progress == .notStarted else { continue }
-                    out = min(out, cal.start(by: latestEnd(next), days: next.days).advanced(by: -c.wait))
-                }
-            }
+            let out = limit(job, evening: 1)
             late[job.id] = out
             return out
         }
-        for j in project.jobs where kids[j.id] == nil && !j.done { slack[j.id] = cal.count(done[j.id]!.end, latestEnd(j)) }
+        /// A job that shares its last day with the next one has until that evening, unless it is a milestone reached that morning.
+        func limit(_ job: Job, evening: Int) -> Day {
+            var out = close
+            for c in chain(job) {
+                for d in dependents[c.id] ?? [] {
+                    for t in leaves(d.id) {
+                        guard let next = byID[t], next.progress == .notStarted else { continue }
+                        out = min(out, cal.start(by: latestEnd(next), days: next.days).advanced(by: shares(next, c, through: d) ? evening : -c.wait))
+                    }
+                }
+            }
+            return out
+        }
+        for j in project.jobs where kids[j.id] == nil && !j.done {
+            let s = done[j.id]!
+            slack[j.id] = cal.count(s.end, s.last == s.end ? limit(j, evening: 0) : latestEnd(j))
+        }
         for j in project.jobs where kids[j.id] != nil && !j.done {
             slack[j.id] = leaves(j.id).compactMap { slack[$0] }.min()
         }

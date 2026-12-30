@@ -167,6 +167,16 @@ check(span(ride, w) == "2027-01-12 2027-01-11" && plan(w).spans[ride]!.isMilesto
 check(plan(w).slack[strip] == 0 && plan(w).slack[wire] == 4 && plan(w).isCritical(fit) && !plan(w).isCritical(wire), "critical path and slack")
 var v = w; v.jobs[1].wait = 3
 check(span(fit, v) == "2027-01-12 2027-01-12", "drying time holds up what comes next, weekends count")
+v = w; v.jobs[1].sameDay = true; v.jobs[3].sameDay = true
+check(span(paint, v) == "2027-01-06 2027-01-07" && span(fit, v) == "2027-01-07 2027-01-07" && span(ride, v) == "2027-01-08 2027-01-07", "jobs can share the day their prerequisites finish")
+check(plan(v).slack[strip] == 0 && plan(v).slack[paint] == 0 && plan(v).slack[wire] == 3, "and the critical path allows for it")
+v.jobs[0].days = 5; check(span(paint, v) == "2027-01-08 2027-01-11", "even when that day is a Friday")
+v.jobs[0].wait = 1; check(span(paint, v).hasPrefix("2027-01-11"), "a wait afterwards still counts in full")
+v = w; v.jobs[4].sameDay = true; check(span(ride, v) == span(ride, w), "a milestone is reached that evening either way")
+v = w; v.jobs[2].prereqs = [ride]; v.jobs[2].sameDay = true; check(span(wire, v) == "2027-01-11 2027-01-11", "work after a milestone can share its day")
+v.jobs[4].startAfter = Day(year: 2027, month: 1, day: 12); check(span(ride, v) == "2027-01-12 2027-01-12" && span(wire, v) == "2027-01-12 2027-01-12", "a milestone is never reached before its earliest date")
+v = w; v.jobs[1].sameDay = true; let coat = v.addSubJob(title: "Coat", to: paint)!
+check(span(coat, v).hasPrefix("2027-01-06") && v.status(v.job(coat)!) == .blocked, "sub jobs follow the job they are part of, and stay blocked until it is their turn")
 v = w; v.daysOff = [Day(year: 2027, month: 1, day: 5)]
 check(span(strip, v) == "2027-01-04 2027-01-07", "days off are skipped")
 v = w; v.jobs[2].startAfter = Day(year: 2027, month: 1, day: 13)
@@ -181,7 +191,7 @@ check(span(strip, v) == "2026-12-28 2027-01-04" && span(paint, v).hasPrefix("202
 v.reopen(strip); check(v.jobs[0].startedAt == nil && v.jobs[0].doneAt == nil, "reopening clears the actual dates")
 v = w; v.baseline = Baseline(plan(w)); v.jobs[0].days = 5
 check(plan(v).spans[fit]!.last > v.baseline!.item(fit)!.last && plan(w).spans[fit]!.last == v.baseline!.item(fit)!.last, "a baseline keeps the old dates")
-v.start = mon; v.target = mon; v.daysOff = [mon]; v.jobs[0].due = mon; v.jobs[0].startAfter = mon; v.jobs[0].startedAt = mon
+v.start = mon; v.target = mon; v.daysOff = [mon]; v.jobs[0].due = mon; v.jobs[0].startAfter = mon; v.jobs[0].startedAt = mon; v.jobs[1].sameDay = true
 check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(v)) == v, "everything about dates is saved")
 check(!Project().timed && !up11.timed, "time tools start off")
 let dated10 = String(decoding: try JSONEncoder().encode(w), as: UTF8.self).replacingOccurrences(of: #","timed":false"#, with: "").replacingOccurrences(of: #""timed":false,"#, with: "")
@@ -192,14 +202,14 @@ let tame = try JSONDecoder().decode(Project.self, from: Data(silly.utf8))
 check(tame.jobs[0].days == Job.maxDays && tame.jobs[0].wait == 0 && Plan(tame, today: mon).finish != nil, "silly numbers in a file are reined in")
 
 /// Slack has to mean what it says: use it all and the finish holds, one more day and it moves.
-var okPlan = true, okSlack = true
+var okPlan = true, okSlack = true, shared = 0
 for _ in 0..<150 {
     var r = Project()
     r.workdays = Set((1...7).filter { _ in Int.random(in: 0..<4) > 0 })
     r.daysOff = (0..<Int.random(in: 0...4)).map { _ in mon.advanced(by: Int.random(in: 0...20)) }
     for i in 0..<12 {
         let parent = i > 3 && Int.random(in: 0..<4) == 0 ? r.jobs.filter { $0.prereqs.isEmpty }.randomElement()?.id : nil
-        var j = Job(title: "\(i)", section: "S", parent: parent); j.days = Int.random(in: 0...5); j.wait = Int.random(in: 0..<4) == 0 ? 2 : 0
+        var j = Job(title: "\(i)", section: "S", parent: parent); j.days = Int.random(in: 0...5); j.wait = Int.random(in: 0..<4) == 0 ? 2 : 0; j.sameDay = Int.random(in: 0..<3) == 0
         if Int.random(in: 0..<6) == 0 { j.startAfter = mon.advanced(by: Int.random(in: 0...15)) }
         r.jobs.append(j)
         for _ in 0..<2 { if let p = r.jobs.randomElement() { r.add(prereq: p.id, to: j.id) } }
@@ -209,13 +219,19 @@ for _ in 0..<150 {
     let pl = plan(r), cal = pl.calendar
     for j in r.jobs where j.progress == .notStarted && r.children(of: j.id).isEmpty {
         let s = pl.spans[j.id]!
-        for p in r.prerequisites(of: j) + r.inheritedPrerequisites(of: j) where !p.done { if s.start < pl.spans[p.id]!.end.advanced(by: p.wait) { okPlan = false } }
+        for p in r.prerequisites(of: j) + r.inheritedPrerequisites(of: j) where !p.done {
+            let lists = r.jobs.filter { $0.prereqs.contains(p.id) && ($0.id == j.id || r.descendants(of: $0.id).contains(j.id)) }
+            let share = j.days > 0 && p.wait == 0 && (j.sameDay || lists.allSatisfy(\.sameDay)), need = pl.spans[p.id]!
+            if share { shared += s.start == need.last ? 1 : 0 }
+            if s.start < (share ? need.last : need.end.advanced(by: p.wait)) { okPlan = false }
+        }
         if s.start < mon || (j.days > 0 && (!cal.works(s.start) || cal.count(s.start, s.end) != j.days)) { okPlan = false }
         func stretched(_ by: Int) -> Day { var q = r; q.jobs[q.index(j.id)!].days += by; return plan(q).spans.values.map(\.end).max()! }
         let close = pl.spans.values.map(\.end).max()!, n = pl.slack[j.id]!
         if j.days > 0 && (stretched(n) != close || stretched(n + 1) <= close) { okSlack = false }
     }
 }
+check(shared > 20, "\(shared) jobs in them share a day with a prerequisite")
 check(okPlan, "150 random plans: nothing starts early, estimates add up")
 check(okSlack, "150 random plans: slack is exact")
 
@@ -239,7 +255,7 @@ for _ in 0..<1500 {
         func any() -> String { to(Int.random(in: 1...n)) }
         var more = #","prereqs":[\#((0..<Int.random(in: 0...3)).map { _ in any() }.joined(separator: ","))]"#
         if Int.random(in: 0..<3) == 0 { more += #","parent":\#(any())"# }
-        if Bool.random() { more += #","days":\#(Int.random(in: -5...2000)),"wait":\#(Int.random(in: -5...2000))"# }
+        if Bool.random() { more += #","sameDay":\#(Bool.random()),"days":\#(Int.random(in: -5...2000)),"wait":\#(Int.random(in: -5...2000))"# }
         if Bool.random() { more += #","progress":"\#(["notStarted", "working", "completed"].randomElement()!)""# }
         for k in ["startAfter", "due", "startedAt"] where Int.random(in: 0..<4) == 0 { more += #","\#(k)":"\#(["1970-01-01", "2199-12-31", "2027-01-20"].randomElement()!)""# }
         return raw(i, more)

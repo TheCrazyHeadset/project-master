@@ -422,13 +422,20 @@ final class Store {
     func canMove(_ job: Job) -> Bool { job.progress == .notStarted && project.children(of: job.id).isEmpty }
     func canResize(_ job: Job) -> Bool { !job.done && job.days > 0 && project.children(of: job.id).isEmpty }
 
-    /// Holds a job until this day, or lets it start as soon as it can if that is no earlier.
+    /// Holds a job until this day, or lets it start as soon as it can if that is no earlier. Moving it back onto the day its
+    /// prerequisites finish lets it share that day.
     func move(_ id: UUID, to day: Day) {
         guard let job = project.job(id), canMove(job) else { return }
         var free = project
-        free.jobs[free.index(id)!].startAfter = nil
-        let soonest = Plan(free, today: today).spans[id]!.start
-        change(job) { $0.startAfter = day <= soonest ? nil : day }
+        let i = free.index(id)!
+        free.jobs[i].startAfter = nil
+        var soonest = Plan(free, today: today).spans[id]!.start, share = job.sameDay
+        if !share, plan.calendar.next(day) < soonest {
+            free.jobs[i].sameDay = true
+            let sooner = Plan(free, today: today).spans[id]!.start
+            if sooner < soonest { soonest = sooner; share = true }
+        }
+        change(job) { $0.sameDay = share; $0.startAfter = day <= soonest ? nil : day }
         if day < soonest, notice == nil {
             notice = .info("\u{201C}\(job.displayTitle)\u{201D} can\u{2019}t start before \(soonest.short(from: today)).")
         }
@@ -449,7 +456,7 @@ final class Store {
     }
 
     func undoMove(_ before: Job) {
-        edit(before.id) { $0.startAfter = before.startAfter; $0.days = before.days }
+        edit(before.id) { $0.startAfter = before.startAfter; $0.sameDay = before.sameDay; $0.days = before.days }
         notice = nil
     }
 

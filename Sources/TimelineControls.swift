@@ -199,6 +199,10 @@ struct JobSchedule: View {
                 Rule()
                 row { NumberRow(label: "Wait afterwards", unit: job.wait == 1 ? "day" : "days", value: number(\.wait)) }
                 if !job.done && job.progress != .working {
+                    if !needs.isEmpty && (isGroup || job.days > 0) {
+                        Rule()
+                        row { sameDay }
+                    }
                     Rule()
                     row { DateRow(label: "Don\u{2019}t start before", day: date(\.startAfter), usual: store.plan.spans[job.id]?.start ?? store.today) }
                 }
@@ -225,6 +229,21 @@ struct JobSchedule: View {
                 .font(Style.font(13)).foregroundStyle(Style.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var needs: [Job] { store.project.prerequisites(of: job) + store.project.inheritedPrerequisites(of: job) }
+
+    private var sameDay: some View {
+        let waits = needs.allSatisfy { $0.wait > 0 }
+        return Toggle(isOn: Binding(get: { job.sameDay }, set: { on in store.edit(job.id) { $0.sameDay = on } })) {
+            Text("Same day as prerequisites").font(Style.font(13)).foregroundStyle(waits ? Style.muted : Style.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch).controlSize(.small)
+        .frame(minHeight: 28 + Style.extra)
+        .disabled(waits)
+        .help(waits ? "Its prerequisites have a wait afterwards, which has to pass first."
+              : "Lets this job start on the day its prerequisites finish, not the working day after.")
     }
 
     private var latestStart: Day { min(job.doneAt.map { Day($0) } ?? store.today, store.today) }
