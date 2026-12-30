@@ -109,13 +109,17 @@ struct ListPane: View {
                             let rows = store.rows(in: section)
                             if shown.contains(section) {
                                 SectionHeader(store: store, section: section, shown: shown)
-                                if rows.isEmpty { empty(section) }
+                                if rows.isEmpty && store.project.subsections(of: section).isEmpty { empty(section) }
                                 ForEach(rows) { row in
                                     VStack(spacing: 0) {
-                                        JobRow(store: store, job: row.job, depth: row.depth)
+                                        JobRow(store: store, job: row.job, depth: row.depth, inset: SectionHeader.inset(section))
                                         Rule()
                                     }
                                     .id(row.id)
+                                }
+                                if let s = store.subsectionIn, shown.last(where: { SectionPath.isIn($0, s) }) == section {
+                                    NewSectionRow(store: store, parent: s).id("new subsection")
+                                    Rule()
                                 }
                             }
                         }
@@ -136,6 +140,9 @@ struct ListPane: View {
                     if let id { proxy.scrollTo(id) }
                 }
                 .onChange(of: store.focusSection) { proxy.scrollTo("new section") }
+                .onChange(of: store.subsectionIn) { _, s in
+                    if s != nil { DispatchQueue.main.async { proxy.scrollTo("new subsection") } }
+                }
             }
         }
     }
@@ -145,12 +152,13 @@ struct ListPane: View {
             HStack {
                 Text("No jobs yet").foregroundStyle(Style.muted)
                 Spacer()
-                Button("Add a job") { store.addTo = section; store.focusAdd += 1 }
+                Button("Add a job") { store.askJob(in: section) }
                     .buttonStyle(BareButton()).foregroundStyle(Style.accent)
                     .accessibilityLabel("Add a job to \(section)")
             }
             .font(Style.font(13))
-            .padding(.horizontal, 12)
+            .padding(.leading, 12 + SectionHeader.inset(section))
+            .padding(.trailing, 12)
             .padding(.vertical, 8)
             .background(Style.panel)
             Rule()
@@ -194,15 +202,16 @@ struct ListPane: View {
     }
 }
 
-/// At the end of the list, where the new section will go.
+/// At the end of the list, or of the section it will be in.
 struct NewSectionRow: View {
     let store: Store
+    var parent: String?
     @State private var name = ""
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 8) {
-            TextField("New section", text: $name, prompt: Text("New section").foregroundStyle(Style.muted))
+            TextField(prompt, text: $name, prompt: Text(prompt).foregroundStyle(Style.muted))
                 .textFieldStyle(.plain)
                 .font(Style.font(13))
                 .foregroundStyle(Style.text)
@@ -211,21 +220,31 @@ struct NewSectionRow: View {
                 .padding(.horizontal, 8)
                 .frame(height: 28 + Style.extra)
                 .box(focused: focused)
-            Button("Add section", action: add)
+            Button(parent == nil ? "Add section" : "Add", action: add)
                 .nativeButton()
                 .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            if parent != nil { Button("Cancel") { store.subsectionIn = nil }.nativeButton() }
         }
         .padding(12)
-        .onChange(of: store.focusSection) { focused = true }
+        .padding(.leading, parent.map { SectionHeader.inset($0) + SectionHeader.indent } ?? 0)
+        .onChange(of: store.focusSection) { if parent == nil { focused = true } }
+        .onAppear { if parent != nil { focused = true } }
+        .onExitCommand { if parent != nil { store.subsectionIn = nil } }
     }
 
+    private var prompt: String { parent.map { "New subsection in \(SectionPath.name($0))" } ?? "New section" }
+
     private func add() {
-        store.newSection(name)
+        if parent == nil { store.newSection(name) } else { store.newSubsection(name) }
         name = ""
     }
 }
 
 struct SectionHeader: View {
+    static let indent: CGFloat = 18
+    /// How far in a section and its jobs sit.
+    static func inset(_ section: String) -> CGFloat { CGFloat(min(SectionPath.depth(section), 5)) * indent }
+
     let store: Store
     let section: String
     /// Every section in the list right now, in order.
@@ -234,7 +253,7 @@ struct SectionHeader: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        let jobs = store.project.jobs.filter { $0.section == section }
+        let jobs = store.project.jobs(inside: section)
         HStack {
             TextField("Section", text: $name)
                 .textFieldStyle(.plain)
@@ -243,7 +262,8 @@ struct SectionHeader: View {
                 .focused($focused)
                 .onSubmit { focused = false }
                 .help("Click to rename this section")
-            MoveArrows(name: section, up: can(-1), down: can(1), why: shown.count > 1 ? nil : "This is the only section here") {
+            more
+            MoveArrows(name: section, up: can(-1), down: can(1), why: can(-1) || can(1) ? nil : "This is the only one here") {
                 store.project.shift(section: section, by: $0, among: shown)
             }
             if jobs.isEmpty {
@@ -257,17 +277,37 @@ struct SectionHeader: View {
                     .foregroundStyle(Style.muted)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 14)
+        .padding(.leading, 12 + Self.inset(section))
+        .padding(.trailing, 12)
+        .padding(.top, SectionPath.parent(section) == nil ? 14 : 10)
         .padding(.bottom, 6)
         .overlay(alignment: .bottom) { Rule() }
-        .onAppear { name = section }
+        .onAppear { name = SectionPath.name(section) }
         .onChange(of: focused) { _, now in
             guard !now else { return }
             let new = name
-            name = section
+            name = SectionPath.name(section)
             store.project.rename(section: section, to: new)
         }
+    }
+
+    private var more: some View {
+        let project = store.project
+        return Menu {
+            Button("Add a Job") { store.askJob(in: section) }
+            Button("Add a Subsection") { store.askSubsection(in: section) }
+            Divider()
+            let places = project.sections.filter { project.canMove(section: section, into: $0) }
+            Menu("Move Into") { ForEach(places, id: \.self) { p in Button(p) { store.project.move(section: section, into: p) } } }
+                .disabled(places.isEmpty)
+            if SectionPath.parent(section) != nil {
+                Button("Make It a Main Section") { store.project.move(section: section, into: nil) }
+                    .disabled(!project.canMove(section: section, into: nil))
+            }
+        } label: { Image(systemName: "ellipsis.circle").font(Style.font(13)).foregroundStyle(Style.muted) }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Add a job or subsection, or move this section")
+            .accessibilityLabel("More for the section \(section)")
     }
 
     private func can(_ step: Int) -> Bool { store.project.neighbour(ofSection: section, by: step, among: shown) != nil }
@@ -310,6 +350,7 @@ struct JobRow: View {
     let store: Store
     let job: Job
     let depth: Int
+    var inset: CGFloat = 0
 
     var body: some View {
         let status = store.project.status(job)
@@ -346,7 +387,7 @@ struct JobRow: View {
                 PriorityTag(priority: job.priority, quiet: status == .done)
             }
         }
-        .padding(.leading, 12 + CGFloat(min(depth, 6)) * 22)
+        .padding(.leading, 12 + inset + CGFloat(min(depth, 6)) * 22)
         .padding(.trailing, 12)
         .padding(.vertical, 8)
         .background(store.selection == job.id ? Style.selected : Style.panel)

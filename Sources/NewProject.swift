@@ -18,7 +18,8 @@ struct Setup: Equatable {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !n.isEmpty { p.name = n }
         p.place = Project.ownPlace(place, shop: shop)
-        for s in sections { p.addSection(s) }
+        p.sections = sections
+        p.tidySections()
         p.timed = timed
         if timed { p.start = start; p.target = target; p.workdays = workdays }
         return p
@@ -29,6 +30,9 @@ struct Setup: Equatable {
 struct NewProjectView: View {
     @State private var setup: Setup
     @State private var section = ""
+    /// The section the next one goes inside.
+    @State private var within: String?
+    @State private var latest: String?
     @FocusState private var focus: Field?
     private let cancel: () -> Void
     private let create: (Setup) -> Void
@@ -52,8 +56,11 @@ struct NewProjectView: View {
                 heading("Sections")
                 if !setup.sections.isEmpty { sections }
                 HStack(spacing: 8) {
-                    field("Such as Planning", $section, .section).onSubmit { if isBlank { finish() } else { addSection() } }
+                    field(within.map { "New subsection in \(SectionPath.name($0))" } ?? "Such as Planning", $section, .section).onSubmit {
+                        if !isBlank { addSection() } else if within != nil { within = nil } else { finish() }
+                    }
                     Button("Add", action: addSection).nativeButton().disabled(isBlank)
+                    if within != nil { Button("Done") { within = nil; focus = .section }.nativeButton() }
                 }
                 note("Groups for the jobs, in the order you\u{2019}ll work through them. You can leave this for later.")
             }
@@ -101,9 +108,12 @@ struct NewProjectView: View {
         if setup.sections.count <= 5 {
             rows(row).box(Style.group)
         } else {
-            // Keeps to the end, where the one just added is.
-            ScrollView { rows(row) }
-                .defaultScrollAnchor(.bottom)
+            // Keeps to the one just added, which is at the end unless it went inside another.
+            ScrollViewReader { proxy in
+                ScrollView { rows(row) }
+                    .defaultScrollAnchor(.bottom)
+                    .onChange(of: latest) { _, s in if let s { DispatchQueue.main.async { proxy.scrollTo(s) } } }
+            }
                 .frame(height: row * 5 - 1)
                 .box(Style.group)
         }
@@ -115,10 +125,14 @@ struct NewProjectView: View {
                 let i = setup.sections.firstIndex(of: s)!
                 if i > 0 { Rule() }
                 HStack(spacing: 10) {
-                    Text(s).font(Style.font(13)).foregroundStyle(Style.text).lineLimit(1)
+                    Text(SectionPath.name(s)).font(Style.font(13)).foregroundStyle(Style.text).lineLimit(1)
+                        .padding(.leading, SectionHeader.inset(s))
                     Spacer(minLength: 8)
-                    MoveArrows(name: s, up: i > 0, down: i < setup.sections.count - 1) { setup.sections.swapAt(i, i + $0) }
-                    Button("Remove") { setup.sections.removeAll { $0 == s } }
+                    Button("Add inside") { within = s; focus = .section }
+                        .buttonStyle(BareButton()).font(Style.font(12)).foregroundStyle(within == s ? Style.accent : Style.muted)
+                        .accessibilityLabel("Add a subsection to \(s)")
+                    MoveArrows(name: s, up: can(s, -1), down: can(s, 1)) { step in change { $0.shift(section: s, by: step, among: $0.sections) } }
+                    Button("Remove") { change { $0.delete(section: s) } }
                         .buttonStyle(BareButton()).font(Style.font(12)).foregroundStyle(Style.muted)
                         .accessibilityLabel("Remove \(s)")
                 }
@@ -131,10 +145,20 @@ struct NewProjectView: View {
 
     private var isBlank: Bool { section.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private func addSection() {
+    private func can(_ s: String, _ step: Int) -> Bool {
+        setup.project(shop: "").neighbour(ofSection: s, by: step, among: setup.sections) != nil
+    }
+
+    /// Changes the sections the way an open project would.
+    private func change(_ edit: (inout Project) -> Void) {
         var p = setup.project(shop: "")
-        p.addSection(section)
+        edit(&p)
         setup.sections = p.sections
+        if let w = within, !p.sections.contains(w) { within = nil }
+    }
+
+    private func addSection() {
+        change { latest = $0.addSection(section, in: within) }
         section = ""
         focus = .section
     }

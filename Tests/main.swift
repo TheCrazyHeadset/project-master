@@ -289,6 +289,41 @@ let odd = #"{"name":"B","sections":["E","E","F"],"jobs":[{"id":"6F9619FF-8B86-D0
 check(try JSONDecoder().decode(Project.self, from: Data(odd.utf8)).sections == ["E", "F", "G"], "repeated and missing sections in a file are put right")
 e.place = "Home"; check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(e)).place == "Home", "a project's own place is saved")
 
+// MARK: Subsections
+
+var u = Project()
+for n in ["Brakes", "Wheels"] { u.addSection(n) }
+check(u.addSection(" Front ", in: "Brakes") == "Brakes \u{203A} Front" && u.addSection("Rear", in: "Brakes") == "Brakes \u{203A} Rear" && u.addSection("Front", in: "Wheels") == "Wheels \u{203A} Front", "subsections are made inside a section, and names can repeat in different ones")
+let tree = ["Brakes", "Brakes \u{203A} Front", "Brakes \u{203A} Rear", "Wheels", "Wheels \u{203A} Front"]
+check(u.sections == tree, "each section is followed by its subsections")
+check(u.addSection("front", in: "Brakes") == "Brakes \u{203A} Front" && u.addSection(" ", in: "Brakes") == nil && u.sections == tree, "no blank or repeated ones")
+check(u.addSection("Calipers", in: "Brakes \u{203A} Rear") == "Brakes \u{203A} Rear \u{203A} Calipers" && SectionPath.depth("Brakes \u{203A} Rear \u{203A} Calipers") == 2, "they can go inside each other")
+check(u.addSection("A \u{203A} B") == "A > B" && SectionPath.parent("A > B") == nil && SectionPath.parent(" \u{203A} X") == nil, "a typed mark doesn't make one by accident")
+u.delete(section: "A > B")
+let pads = u.addJob(title: "Pads", section: "Brakes \u{203A} Rear"), hub = u.addJob(title: "Hub", section: "Wheels"), piston = u.addJob(title: "Piston", section: "Brakes \u{203A} Rear \u{203A} Calipers")
+check(u.jobs(inside: "Brakes").map(\.id) == [pads, piston] && u.jobs(inside: "Wheels").map(\.id) == [hub], "a section counts the jobs in its subsections")
+check(try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(u)) == u, "subsections are saved")
+var u2 = u; u2.delete(section: "Brakes"); check(u2 == u, "a section with jobs in a subsection can't be deleted")
+u2.delete(section: "Wheels \u{203A} Front"); check(u2.sections.count == u.sections.count - 1, "an empty subsection can")
+u2 = u; _ = u2.delete(hub); u2.delete(section: "Wheels"); check(!u2.sections.contains { $0.hasPrefix("Wheels") }, "an empty section takes its empty subsections along")
+u2 = u; u2.rename(section: "Brakes", to: "Stopping")
+check(u2.sections == u.sections.map { $0.replacingOccurrences(of: "Brakes", with: "Stopping") } && u2.job(piston)!.section == "Stopping \u{203A} Rear \u{203A} Calipers", "renaming a section takes its subsections and jobs along")
+u2 = u; u2.rename(section: "Brakes \u{203A} Rear", to: "Back"); check(u2.job(pads)!.section == "Brakes \u{203A} Back" && u2.job(piston)!.section == "Brakes \u{203A} Back \u{203A} Calipers", "so does renaming a subsection")
+u2 = u; u2.rename(section: "Brakes \u{203A} Rear", to: "Front"); check(u2.job(pads)!.section == "Brakes \u{203A} Front" && u2.sections.contains("Brakes \u{203A} Front \u{203A} Calipers") && !u2.sections.contains { $0.contains("Rear") }, "two of the same name become one")
+u2 = u; u2.shift(section: "Brakes", by: 1, among: u2.sections); check(u2.sections == ["Wheels", "Wheels \u{203A} Front", "Brakes", "Brakes \u{203A} Front", "Brakes \u{203A} Rear", "Brakes \u{203A} Rear \u{203A} Calipers"] && u2.jobs == u.jobs, "a section moves down with all of its subsections")
+u2.shift(section: "Brakes", by: -1, among: u2.sections); check(u2.sections == u.sections, "and back up")
+u2.shift(section: "Brakes \u{203A} Rear", by: -1, among: u2.sections); check(Array(u2.sections.prefix(4)) == ["Brakes", "Brakes \u{203A} Rear", "Brakes \u{203A} Rear \u{203A} Calipers", "Brakes \u{203A} Front"], "a subsection moves within its section")
+let wasU2 = u2; u2.shift(section: "Brakes \u{203A} Front", by: 1, among: u2.sections); check(u2 == wasU2, "and not out of it")
+var dash = Project(); for n in ["Brakes", "Tank", "Brakes - Rear"] { dash.addSection(n) }
+let kit = dash.addJob(title: "Kit", section: "Brakes - Rear"); _ = dash.addSubJob(title: "Order it", to: kit)
+dash.move(section: "Brakes - Rear", into: "Brakes"); check(dash.sections == ["Brakes", "Brakes \u{203A} Brakes - Rear", "Tank"] && dash.jobs.allSatisfy { $0.section == "Brakes \u{203A} Brakes - Rear" }, "a section can be moved into another, jobs and all")
+dash.rename(section: "Brakes \u{203A} Brakes - Rear", to: "Rear"); dash.move(section: "Brakes \u{203A} Rear", into: nil); check(dash.sections == ["Brakes", "Rear", "Tank"] && dash.job(kit)!.section == "Rear", "and back out")
+check(!u.canMove(section: "Brakes", into: "Brakes \u{203A} Rear") && !u.canMove(section: "Brakes", into: "Brakes") && !u.canMove(section: "Brakes", into: nil) && !u.canMove(section: "Brakes \u{203A} Front", into: "Wheels") && !u.canMove(section: "Brakes", into: "Nowhere"), "not into itself, or where the name is taken")
+let mixed = #"{"name":"B","sections":["X › Y","Z","X","X › W"],"jobs":[{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","title":"T","section":"Z › Q › R"}]}"#
+check(try JSONDecoder().decode(Project.self, from: Data(mixed.utf8)).sections == ["X", "X \u{203A} Y", "X \u{203A} W", "Z", "Z \u{203A} Q", "Z \u{203A} Q \u{203A} R"], "a file in any order is put right, missing sections and all")
+var um = u, ut = u; um.rename(section: "Brakes", to: "Stopping"); ut.jobs[ut.index(hub)!].title = "Hubs"
+check(um.merged(with: ut, from: u).map { $0.job(hub)!.title == "Hubs" && $0.sections == um.sections } == true, "and they survive changes in two places")
+
 // MARK: Where the parts stand
 
 func parts(_ s: PartStatus...) -> String { var j = Job(title: "J", section: "A"); j.parts = s.map { var p = Part(); p.status = $0; return p }; return j.partsLine }

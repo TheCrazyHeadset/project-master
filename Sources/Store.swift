@@ -59,6 +59,8 @@ final class Store {
     /// Bumped to ask the add field to take the keyboard.
     var focusAdd = 0
     var focusSection = 0
+    /// The section getting a new subsection, while its name is typed.
+    var subsectionIn: String?
 
     private(set) var file: URL
     /// What the file held when it was last read or written here, to notice changes made elsewhere.
@@ -203,7 +205,12 @@ final class Store {
     }
 
     /// A filter or search leaves out sections with nothing to show. Otherwise empty ones are listed too.
-    var visibleSections: [String] { isOutline ? project.sections : project.sections.filter { !rows(in: $0).isEmpty } }
+    /// A section also shows when only its subsections have something.
+    var visibleSections: [String] {
+        if isOutline { return project.sections }
+        let hits = project.sections.filter { !rows(in: $0).isEmpty }
+        return project.sections.filter { s in hits.contains { SectionPath.isIn($0, s) } }
+    }
     var visibleJobs: [Job] { project.sections.flatMap { rows(in: $0) }.map(\.job) }
 
     /// Places used so far, for quick picking.
@@ -295,6 +302,28 @@ final class Store {
         if let s = project.addSection(name) { addTo = s }
     }
 
+    /// Makes one inside the section picked for it.
+    func newSubsection(_ name: String) {
+        guard let parent = subsectionIn, let s = project.addSection(name, in: parent) else { return }
+        subsectionIn = nil
+        addTo = s
+    }
+
+    /// Shows the whole list, with a box for the name at the end of the section.
+    func askSubsection(in section: String) {
+        filter = .all
+        search = ""
+        subsectionIn = section
+    }
+
+    /// Shows the whole list, with the cursor in the box for a new job.
+    func askJob(in section: String) {
+        filter = .all
+        search = ""
+        addTo = section
+        focusAdd += 1
+    }
+
     /// Shows the whole list, with the cursor in the box for a new section.
     func askSection() {
         filter = .all
@@ -340,7 +369,9 @@ final class Store {
             return ("Remove \u{201C}\(title(p))\u{201D} as a prerequisite?",
                     "\u{201C}\(title(job))\u{201D} will no longer wait for it. The job itself is not deleted.", "Remove")
         case .section(let s):
-            return ("Delete the section \u{201C}\(s)\u{201D}?", "It has no jobs in it.", "Delete")
+            let n = project.sections.filter { SectionPath.isIn($0, s) }.count - 1
+            return ("Delete the section \u{201C}\(s)\u{201D}?",
+                    n == 0 ? "It has no jobs in it." : "It has no jobs in it. Its \(n == 1 ? "empty subsection" : "\(n) empty subsections") will be deleted too.", "Delete")
         case .daysOff(let d):
             let name = d.first.map { $0.short(to: d.last!, from: today) } ?? ""
             return ("Remove \(name) from the days off?", "Jobs can be planned on \(d.count == 1 ? "that day" : "those days") again.", "Remove")

@@ -51,11 +51,13 @@ struct GanttChart {
                     + outline(kids, on ? depth + 1 : depth)
             }
         }
-        for name in p.sections {
-            let rows = outline(p.jobs.filter { $0.section == name && $0.parent == nil }, 0)
-            if rows.isEmpty { continue }
+        let inside = p.sections.map { name in (name, outline(p.jobs.filter { $0.section == name && $0.parent == nil }, SectionPath.depth(name))) }
+        for (name, rows) in inside {
+            // A heading covers its subsections too.
+            let all = inside.filter { SectionPath.isIn($0.0, name) }.flatMap(\.1).map { spans[$0.job.id]! }
+            if all.isEmpty { continue }
             let own = rows.map { spans[$0.job.id]! }
-            lines.append(.section(name, .init(start: own.map(\.start).min()!, end: own.map(\.end).max()!)))
+            lines.append(.section(name, .init(start: all.map(\.start).min()!, end: all.map(\.end).max()!)))
             for (row, span) in zip(rows, own) {
                 rowOf[row.job.id] = lines.count
                 lines.append(.job(row, span))
@@ -261,8 +263,9 @@ struct GanttNames: View {
             ForEach(chart.lines) { line in
                 switch line {
                 case .section(let name, _):
-                    Text(name).font(Style.font(12, .semibold)).lineLimit(1)
-                        .padding(.horizontal, 12)
+                    Text(SectionPath.name(name)).font(Style.font(12, .semibold)).lineLimit(1)
+                        .padding(.leading, 12 + CGFloat(min(SectionPath.depth(name), 6)) * 12)
+                        .padding(.trailing, 12)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 case .job(let row, _): job(row)
                 }

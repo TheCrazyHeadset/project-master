@@ -316,7 +316,8 @@ struct DetailPane: View {
                         if s != store.project.sections.first { Rule() }
                         Button { setSection(s) } label: {
                             HStack {
-                                Text(s).foregroundStyle(Style.text)
+                                Text(SectionPath.name(s)).foregroundStyle(Style.text)
+                                    .padding(.leading, SectionHeader.inset(s))
                                 Spacer()
                                 if s == job.section { Text("Current").foregroundStyle(Style.muted) }
                             }
@@ -329,8 +330,8 @@ struct DetailPane: View {
                 }
                 .box(Style.group)
                 HStack(spacing: 8) {
-                    FlatField(prompt: "New section name", text: $query) { setSection(query) }
-                    Button("Create") { setSection(query) }
+                    FlatField(prompt: "New section name", text: $query, onSubmit: createSection)
+                    Button("Create", action: createSection)
                         .nativeButton()
                         .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
                     Button("Close") { picking = nil }.nativeButton()
@@ -344,8 +345,11 @@ struct DetailPane: View {
         }
     }
 
+    private func createSection() {
+        if let s = store.project.addSection(query) { setSection(s) }
+    }
+
     private func setSection(_ s: String) {
-        guard !s.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         store.project.move(job.id, toSection: s)
         picking = nil
     }

@@ -428,16 +428,6 @@ struct Project: Codable, Equatable {
         tidySections()
     }
 
-    mutating func rename(section: String, to new: String) {
-        let s = new.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty, s != section else { return }
-        for i in jobs.indices where jobs[i].section == section { jobs[i].section = s }
-        if let i = sections.firstIndex(of: section) {
-            if sections.contains(s) { sections.remove(at: i) } else { sections[i] = s }
-        }
-        tidySections()
-    }
-
     /// The job this one would swap with when moved up or down.
     func neighbour(of id: UUID, by step: Int, completedLast: Bool = true) -> Int? {
         guard let i = index(id) else { return nil }
@@ -453,41 +443,6 @@ struct Project: Codable, Equatable {
     mutating func shift(_ id: UUID, by step: Int, completedLast: Bool = true) {
         guard let i = index(id), let j = neighbour(of: id, by: step, completedLast: completedLast) else { return }
         jobs.swapAt(i, j)
-    }
-
-    /// The section that this one would trade places with, going up (-1) or down (1) through those on show.
-    func neighbour(ofSection s: String, by step: Int, among shown: [String]) -> String? {
-        guard let i = shown.firstIndex(of: s), shown.indices.contains(i + step) else { return nil }
-        return shown[i + step]
-    }
-
-    /// Moves a section, jobs and all, past the next one on show. Sections a filter is hiding keep their order.
-    mutating func shift(section s: String, by step: Int, among shown: [String]) {
-        guard let other = neighbour(ofSection: s, by: step, among: shown), let i = sections.firstIndex(of: s) else { return }
-        sections.remove(at: i)
-        sections.insert(s, at: sections.firstIndex(of: other)! + (step > 0 ? 1 : 0))
-    }
-
-    /// Makes a section with nothing in it yet. Gives back the one to use, which may already be there.
-    @discardableResult
-    mutating func addSection(_ name: String) -> String? {
-        let s = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty else { return nil }
-        if let known = sections.first(where: { $0.caseInsensitiveCompare(s) == .orderedSame }) { return known }
-        sections.append(s)
-        return s
-    }
-
-    /// Only a section with no jobs can be deleted.
-    mutating func delete(section: String) {
-        if !jobs.contains(where: { $0.section == section }) { sections.removeAll { $0 == section } }
-    }
-
-    /// Lists every section once, adding any that only a job knows about. Empty ones stay until they are deleted.
-    mutating func tidySections() {
-        var seen: Set<String> = []
-        sections.removeAll { !seen.insert($0).inserted }
-        for job in jobs where seen.insert(job.section).inserted { sections.append(job.section) }
     }
 
     // MARK: Display order
