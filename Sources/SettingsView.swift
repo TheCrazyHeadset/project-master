@@ -34,6 +34,11 @@ struct ProjectSettings: View {
                     Text("On: a timeline, and a schedule on every job. Off: the dependency map, and no dates. Any dates you\u{2019}ve set are kept while this is off.")
                         .font(Style.font(12)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if store.project.timed {
+                        LabeledContent("Working days") {
+                            WeekdayPicker(days: store.project.workdays) { store.toggleWorkday($0) }
+                        }
+                    }
                 }
                 Section(header: Text("Project File").font(Style.font(13, .semibold))) {
                     LabeledContent("Saved in") {

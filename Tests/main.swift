@@ -359,6 +359,7 @@ check(both({ _ = $0.addSubJob(title: "S", to: ja) }, { $0.move(ja, toSection: "T
 
 func newer(_ a: String, _ b: String) -> Bool { Version(a)! > Version(b)! }
 check(newer("v1.10", "1.9") && newer("2", "1.9.9") && newer("1.4.1", "v1.4") && !newer("1.4.0", "1.4") && !newer("1.3", "1.4"), "versions compare by number, not by spelling")
+check(newer("v1.2.5.1", "1.2.5") && newer("1.2.6", "1.2.5.1") && !newer("1.2.5", "1.2.5.1"), "a small fix such as 1.2.5.1 is newer than 1.2.5 and older than 1.2.6")
 check(["", "v", "latest", "1.", ".1", "1..2", "1.4-beta", "1.4/../../x", "1.2.3.4.5", "9999999", "-1", "\u{0661}.2", " 1.4"].allSatisfy { Version($0) == nil }, "anything that isn't a version is refused")
 
 print(failures == 0 ? "ALL PASSED" : "\(failures) FAILED")

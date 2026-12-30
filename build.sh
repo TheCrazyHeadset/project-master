@@ -2,7 +2,7 @@
 # Builds "Project Master.dmg". Usage: ./build.sh [version]
 set -euo pipefail
 cd "${0:A:h}"
-VERSION="${1:-1.2.5}"
+VERSION="${1:-1.2.5.1}"
 NAME="Project Master"
 APP="build/stage/$NAME.app"
 
